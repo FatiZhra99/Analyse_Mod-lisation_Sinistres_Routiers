@@ -1,0 +1,290 @@
+---
+title: "Etape8_partie3"
+output: html_document
+date: "2024-05-08"
+---
+
+```{r }
+library(readxl)
+chemin_fichier <- "C:/Users/emnae/OneDrive/Desktop/IRA/Projet Transverse/base_vf.xlsx"
+donnees_jointure <- read_xlsx(chemin_fichier)
+donnees_excel=donnees_jointure
+head(donnees_excel)
+
+
+set.seed(123) 
+
+chemin_train <- "C:/Users/emnae/OneDrive/Desktop/IRA/Projet Transverse/train.xlsx"
+chemin_test <- "C:/Users/emnae/OneDrive/Desktop/IRA/Projet Transverse/test.xlsx"
+
+train_data=read_xlsx(chemin_train)
+test_data=read_xlsx(chemin_test)
+
+# Verifiez le type de données de la variable score_bin
+str(train_data$score_bin)
+
+
+### Convertir score_bin en facteur
+train_data$score_bin <- as.factor(train_data$score_bin)
+# Verifier a nouveau le type de donnees de score_bin
+str(train_data$score_bin)
+
+# Définir les colonnes à exclure
+cols_to_exclude <- c("com", "score_multi", "score", "score_norm2", "score_norm","score_per_capita","weighted_score") 
+
+```
+```{r }
+library(randomForest)
+# Entrainement du modèle Random Forest
+rf_model <- randomForest(score_bin ~ ., 
+                         data = train_data[, !names(train_data) %in% cols_to_exclude], 
+                         importance = TRUE)
+
+# Faire des prédictions sur les données de test
+rf_predictions <- predict(rf_model, 
+                          newdata = test_data[, !names(test_data) %in% cols_to_exclude])
+
+# Calculer la matrice de confusion
+rf_confusion_matrix <- table(rf_predictions, test_data$score_bin)
+
+# Calculer l'accuracy
+rf_accuracy <- sum(diag(rf_confusion_matrix)) / sum(rf_confusion_matrix)
+print(paste("Accuracy (Modèle Random Forest) :", rf_accuracy))
+
+# Calculer la précision
+rf_precision <- diag(rf_confusion_matrix) / colSums(rf_confusion_matrix)
+rf_precision <- mean(rf_precision, na.rm = TRUE)
+cat("Précision (Modèle Random Forest) :", rf_precision, "\n")
+
+# Calculer le rappel (taux de vrais positifs)
+rf_recall <- diag(rf_confusion_matrix) / rowSums(rf_confusion_matrix)
+rf_recall <- mean(rf_recall, na.rm = TRUE)
+cat("Rappel (Taux de vrais positifs) (Modèle Random Forest) :", rf_recall, "\n")
+
+# Calculer le score F1
+rf_f1_score <- 2 * rf_precision * rf_recall / (rf_precision + rf_recall)
+cat("Score F1 (Modèle Random Forest) :", rf_f1_score, "\n")
+
+
+```
+
+```{r }
+#############################################GRIDSEARCH SANS CV
+# Chargement de la bibliothèque caret pour la recherche sur grille
+library(caret)
+
+# Définir les colonnes à exclure
+cols_to_exclude <- c("com", "score_multi", "score", "score_norm2", "score_norm","score_per_capita","weighted_score") 
+
+# Définir la grille de paramètres à explorer
+grid_param <- expand.grid(.mtry = c(2, 4, 6, 8),
+                          .ntree = c(100, 200, 300, 400))
+
+# Définir une liste pour stocker les performances
+performance_scores <- numeric(nrow(grid_param))
+
+# Boucle sur chaque combinaison de paramètres dans la grille
+for (i in 1:nrow(grid_param)) {
+  # Ajuster le modèle Random Forest avec les paramètres actuels
+  rf_model <- randomForest(score_bin ~ ., 
+                           data = train_data[, !names(train_data) %in% cols_to_exclude], 
+                           mtry = grid_param$.mtry[i], 
+                           ntree = grid_param$.ntree[i])
+  
+  # Faire des prédictions sur les données de test
+  predictions <- predict(rf_model, newdata = test_data[, !names(test_data) %in% cols_to_exclude])
+  
+  # Calculer l'accuracy
+  accuracy <- mean(predictions == test_data$score_bin)
+  
+  # Stocker l'accuracy pour cette combinaison de paramètres
+  performance_scores[i] <- accuracy
+}
+
+# Trouver l'index de la meilleure performance
+best_index <- which.max(performance_scores)
+
+# Extraire les meilleurs paramètres
+best_mtry <- grid_param$.mtry[best_index]
+best_ntree <- grid_param$.ntree[best_index]
+
+# Imprimer les meilleurs paramètres
+print(paste("Meilleur nombre d'arbres (ntree) :", best_ntree))
+print(paste("Meilleur nombre de variables sélectionnées (mtry) :", best_mtry))
+
+# Ajuster le modèle Random Forest avec les meilleurs paramètres
+best_rf_model <- randomForest(score_bin ~ ., 
+                              data = train_data[, !names(train_data) %in% cols_to_exclude], 
+                              mtry = best_mtry, 
+                              ntree = best_ntree)
+# Faire des prédictions sur les données de test avec le meilleur modèle
+best_rf_predictions <- predict(best_rf_model, newdata = test_data[, !names(test_data) %in% cols_to_exclude])
+
+# Calculer la matrice de confusion
+best_rf_confusion_matrix <- table(best_rf_predictions, test_data$score_bin)
+
+# Calculer l'accuracy
+best_rf_accuracy <- sum(diag(best_rf_confusion_matrix)) / sum(best_rf_confusion_matrix)
+print(paste("Accuracy (Meilleur modèle Random Forest) :", best_rf_accuracy))
+
+# Calculer la précision
+best_rf_precision <- diag(best_rf_confusion_matrix) / colSums(best_rf_confusion_matrix)
+best_rf_precision <- mean(best_rf_precision, na.rm = TRUE)
+cat("Précision (Meilleur modèle Random Forest) :", best_rf_precision, "\n")
+
+# Calculer le rappel (taux de vrais positifs)
+best_rf_recall <- diag(best_rf_confusion_matrix) / rowSums(best_rf_confusion_matrix)
+best_rf_recall <- mean(best_rf_recall, na.rm = TRUE)
+cat("Rappel (Taux de vrais positifs) (Meilleur modèle Random Forest) :", best_rf_recall, "\n")
+
+# Calculer le score F1
+best_rf_f1_score <- 2 * best_rf_precision * best_rf_recall / (best_rf_precision + best_rf_recall)
+cat("Score F1 (Meilleur modèle Random Forest) :", best_rf_f1_score, "\n")
+
+
+```
+
+```{r }
+#############################################GRIDSEARCH avec CV
+# Définir le nombre de folds pour la validation croisée
+num_folds <- 5
+
+# Initialiser une liste pour stocker les performances de chaque combinaison de paramètres
+performance_scores_cv <- vector("list", length = nrow(grid_param))
+
+# Boucle sur chaque combinaison de paramètres dans la grille
+for (i in 1:nrow(grid_param)) {
+  # Initialiser un vecteur pour stocker les performances de chaque fold
+  fold_scores <- numeric(num_folds)
+  
+  # Diviser les données en folds pour la validation croisée
+  folds <- cut(seq(1, nrow(train_data)), breaks = num_folds, labels = FALSE)
+  
+  # Boucle sur chaque fold pour la validation croisée
+  for (j in 1:num_folds) {
+    # Sélectionner les indices pour le fold actuel
+    indices <- which(folds == j, arr.ind = TRUE)
+    
+    # Séparer les données en données d'entraînement et de validation pour ce fold
+    train_fold <- train_data[-indices, ]
+    validation_fold <- train_data[indices, ]
+    
+    # Ajuster le modèle Random Forest avec les paramètres actuels
+    rf_model <- randomForest(score_bin ~ ., 
+                             data = train_fold[, !names(train_fold) %in% cols_to_exclude], 
+                             mtry = grid_param$.mtry[i], 
+                             ntree = grid_param$.ntree[i])
+    
+    # Faire des prédictions sur les données de validation
+    predictions <- predict(rf_model, newdata = validation_fold[, !names(validation_fold) %in% cols_to_exclude])
+    
+    # Calculer l'accuracy pour ce fold
+    fold_accuracy <- mean(predictions == validation_fold$score_bin)
+    
+    # Stocker l'accuracy pour ce fold
+    fold_scores[j] <- fold_accuracy
+  }
+  
+  # Calculer la performance moyenne pour cette combinaison de paramètres
+  performance_scores_cv[[i]] <- mean(fold_scores)
+}
+
+# Trouver l'index de la meilleure performance
+best_index_cv <- which.max(unlist(performance_scores_cv))
+
+# Extraire les meilleurs paramètres
+best_mtry_cv <- grid_param$.mtry[best_index_cv]
+best_ntree_cv <- grid_param$.ntree[best_index_cv]
+
+# Imprimer les meilleurs paramètres
+print(paste("Meilleur nombre d'arbres (ntree) avec validation croisée :", best_ntree_cv))
+print(paste("Meilleur nombre de variables sélectionnées (mtry) avec validation croisée :", best_mtry_cv))
+
+# Ajuster le modèle Random Forest avec les meilleurs paramètres
+best_rf_model_cv <- randomForest(score_bin ~ ., 
+                                 data = train_data[, !names(train_data) %in% cols_to_exclude], 
+                                 mtry = best_mtry_cv, 
+                                 ntree = best_ntree_cv)
+
+# Faire des prédictions sur les données de test avec le meilleur modèle
+best_rf_predictions_cv <- predict(best_rf_model_cv, newdata = test_data[, !names(test_data) %in% cols_to_exclude])
+
+# Calculer la matrice de confusion
+best_rf_confusion_matrix_cv <- table(best_rf_predictions_cv, test_data$score_bin)
+
+# Calculer l'accuracy
+best_rf_accuracy_cv <- sum(diag(best_rf_confusion_matrix_cv)) / sum(best_rf_confusion_matrix_cv)
+print(paste("Accuracy (Meilleur modèle Random Forest avec CV) :", best_rf_accuracy_cv))
+
+# Calculer la précision
+best_rf_precision_cv <- diag(best_rf_confusion_matrix_cv) / colSums(best_rf_confusion_matrix_cv)
+best_rf_precision_cv <- mean(best_rf_precision_cv, na.rm = TRUE)
+cat("Précision (Meilleur modèle Random Forest avec CV) :", best_rf_precision_cv, "\n")
+
+# Calculer le rappel (taux de vrais positifs)
+best_rf_recall_cv <- diag(best_rf_confusion_matrix_cv) / rowSums(best_rf_confusion_matrix_cv)
+best_rf_recall_cv <- mean(best_rf_recall_cv, na.rm = TRUE)
+cat("Rappel (Taux de vrais positifs) (Meilleur modèle Random Forest avec CV) :", best_rf_recall_cv, "\n")
+
+# Calculer le score F1
+best_rf_f1_score_cv <- 2 * best_rf_precision_cv * best_rf_recall_cv / (best_rf_precision_cv + best_rf_recall_cv)
+cat("Score F1 (Meilleur modèle Random Forest avec CV) :", best_rf_f1_score_cv, "\n")
+
+```
+
+En général, ces résultats montrent que le modèle Random Forest performe très bien avec des valeurs d'Accuracy, de Précision, de Rappel et de Score F1 élevées. L'utilisation de GridSearch et de la validation croisée semble améliorer légèrement la performance du modèle en optimisant les paramètres tels que le nombre d'arbres et le nombre de variables sélectionnées.
+
+```{r , echo=FALSE}
+library(DALEX)
+# Extraire l'importance des variables du modèle Random Forest
+importance_rf <- importance(rf_model)
+print(importance_rf)
+
+# Visualiser l'importance des variables
+varImpPlot(rf_model)
+
+# Créer une explication pour le modèle Random Forest avec DALEX
+exp_rf <- explain(rf_model, data = train_data[, !names(train_data) %in% cols_to_exclude], y = as.numeric(train_data$score_bin))
+
+# Afficher l'importance des variables avec DALEX
+variable_importance <- model_parts(exp_rf)
+print(variable_importance)
+
+
+```
+
+Importance des variables par MeanDecreaseGini:
+Les variables les plus importantes semblent être "tues", "hospitalises", "nb_usagers", "nb_accidents_total" et "indemnes", comme indiqué par les mesures MeanDecreaseGini et mean_dropout_loss. Cela suggère que ces variables ont le plus grand impact sur la prédiction de la variable cible "score_bin".
+
+Importance des variables par mean_dropout_loss:
+Les variables avec un "mean_dropout_loss" plus élevé sont considérées comme plus cruciales pour le modèle, leur exclusion entraînerait une plus grande perte de performance. En revanche, celles avec des "mean_dropout_loss" plus faibles ont moins d'impact sur la performance globale. Dans notre liste, la similarité des valeurs suggère que toutes les variables sont importantes pour le modèle.
+
+
+```{r }
+library(caret)
+
+# Exclure la variable cible des prédictors
+predictors <- setdiff(names(train_data), "score_bin")
+
+# Convertir la variable cible en facteur
+train_data$score_bin <- as.factor(train_data$score_bin)
+
+# Définir les contrôles du RFE
+ctrl <- rfeControl(functions = rfFuncs, method = "cv", number = 10)
+
+# Exécuter le RFE avec un modèle Random Forest
+rf_rfe <- rfe(x = train_data[, predictors], 
+              y = train_data$score_bin, 
+              sizes = c(1:10), 
+              rfeControl = ctrl,
+              method = "rf")
+
+# Afficher les résultats
+print(rf_rfe)
+
+
+```
+
+il semble que le processus de sélection de variables avec la méthode RFE (Recursive Feature Elimination) n'a pas identifié de variables autres que la variable cible "score_bin" comme importantes pour le modèle.
+
+

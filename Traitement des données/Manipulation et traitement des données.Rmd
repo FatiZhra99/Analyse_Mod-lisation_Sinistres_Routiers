@@ -1,0 +1,947 @@
+---
+title: Projet transverse  
+author: "Sarah LEKEUKA"
+date: "2024-04-04"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+library(class)
+library(dplyr)
+#install.packages("openxlsx")
+library(openxlsx)
+#install.packages("fastDummies")
+library(fastDummies)
+library(readxl)
+#install.packages("ggplot2")
+library(ggplot2)
+#install.packages("fst")
+library(fst)
+#install.packages("data.table")
+library(data.table)
+#install.packages("stringr")
+library(stringr)
+#install.packages("readxl")
+#install.packages("mgsub")
+#install.packages("tidyfst")
+#install.packages("splines")
+#install.packages("plotly")
+library(readxl)
+library(mgsub)
+library(tidyfst)
+library(splines)
+library(plotly)
+#install.packages("dplyr")
+library(dplyr)
+#install.packages("imputeTS")
+#install.packages("tidyr")
+library("tidyr")
+library("imputeTS")
+#install.packages("evir")
+library(evir)
+#install.packages("POT")
+library(POT)
+#install.packages("SNPassoc")
+#install.packages("ExtDist")
+library(ExtDist)
+library(SNPassoc)
+#install.packages("questionr")
+library(questionr)
+#install.packages("corrplot")
+library(corrplot)
+#install.packages("mlr")
+library(mlr)
+#install.packages("iml")
+library(iml)
+#install.packages("partykit")
+library(partykit)
+#install.packages("raster")
+library(raster)
+#install.packages("rattle")
+library(rattle)
+#install.packages("greybox")
+library(greybox)
+#install.packages("ROSE")
+library(ROSE)
+#install.packages("caret")
+library(caret)
+###Tarification de la garantie RC Corporelle ####
+#install.packages("pROC")
+library(pROC)
+library(lubridate)
+library(gridExtra)
+library(readr)
+library(dplyr)
+library(stringr)
+#install.packages("sgd")
+library(sgd)
+library("sgd")
+```
+
+# 1. Manipulation et preparation des données
+
+## 1.1 Etape 1 : Lecture et Jointure
+
+```{r Chargement des bases}
+setwd("C:/Users/Deimos Telecom/OneDrive/Documents/SEMESTRE MASTER/Projet Transverse")
+getwd()
+caracteristiques <- read.csv("caracteristiques-2022.csv", header = T ,sep= ";", dec=",")
+
+usagers <- read.csv("usagers-2022.csv",header = T ,sep=";", dec=",")
+
+vehicules <- read.csv('vehicules-2022.csv',header = T ,sep=";", dec=",")
+
+lieux <- read.csv('lieux-2022.csv',header = T ,sep=";", dec=",")
+
+nb_accident_total = nrow(caracteristiques)
+nb_accident_total
+```
+
+### Traitement des bases initiales
+Dans cette étape nous allons supprimer les colonnes qui semblent à priori inutiles pour la suite et créer les variables qui nous interressent
+
+```{r Creation de la table caracteristiques 2}
+caracteristiques_2 = caracteristiques
+
+# Creation dune colonne des heures
+caracteristiques_2$hr = as.numeric(substr(caracteristiques$hrmn, 1, 2))
+
+#Separation de la variable hr en jour et nuit
+caracteristiques_2$nuit = ifelse(caracteristiques_2$hr %in% c(23,0:6),1,0)
+caracteristiques_2$journee = ifelse(!caracteristiques_2$hr %in% c(23,0:6),1,0)
+
+#Creation des dates de debut de saison
+date_debut_printemps = as.Date("2022-03-20")
+date_debut_ete = as.Date("2022-06-21")
+date_debut_automne = as.Date("2022-09-22")
+date_debut_hivers = as.Date("2022-12-21")
+
+
+#Creation de la colonne des date
+caracteristiques_2$date = paste0(caracteristiques$an,"-",caracteristiques$mois,"-",caracteristiques$jour)
+
+caracteristiques_2$date =as.Date(caracteristiques_2$date)
+
+#Separation de la variable date en saison
+caracteristiques_2$hiver = as.integer(caracteristiques_2$date >= date_debut_hivers | caracteristiques_2$date< date_debut_printemps)
+
+caracteristiques_2$prinptemps = as.integer(caracteristiques_2$date >= date_debut_printemps & caracteristiques_2$date< date_debut_ete)
+
+caracteristiques_2$ete = as.integer(caracteristiques_2$date >= date_debut_ete & caracteristiques_2$date< date_debut_automne)
+
+caracteristiques_2$automne = as.integer(caracteristiques_2$date >= date_debut_automne & caracteristiques_2$date< date_debut_hivers)
+
+caracteristiques_2$hors_hiver = ifelse(!caracteristiques_2$hiver == 1,1,0)
+
+
+#Separation de la variable atmosphère 
+caracteristiques_2$atm_normale = ifelse(caracteristiques_2$atm == 1,1,0)
+caracteristiques_2$atm_anormale = ifelse(!caracteristiques_2$atm %in% c(-1,1),1,0)
+
+
+#Separation de la variable agglomeration
+caracteristiques_2$agglo = ifelse(caracteristiques_2$agg == 2,1,0)
+caracteristiques_2$hors_agglo = ifelse(!caracteristiques_2$agg == 2,1,0)
+
+
+#Actualisation des colonnes non utilisées
+caracteristiques_2 <- subset(caracteristiques_2, select = -c(long,lat, adr,hrmn,an,mois,jour,int,lum,col))
+head(caracteristiques_2) #c'est la nouvelle table caractéristiques avec uniquement les variables qui nous seront utiles pour la suite
+```
+
+```{r Creation de la table lieux 2}
+lieux_2 = lieux
+
+#Separation de la variable categorie de routes
+lieux_2$autoroute = ifelse(lieux_2$catr == 1,1,0)
+lieux_2$departementale = ifelse(lieux_2$catr == 3,1,0)
+lieux_2$communale = ifelse(lieux_2$catr == 4,1,0)
+lieux_2$hors_autoroute = ifelse(!lieux_2$catr == 1,1,0)
+
+#Actualisation des colonnes non utilisées
+lieux_2 <- subset(lieux_2, select = -c(lartpc,larrout,voie ,v1,v2,pr1,pr,prof,plan,surf,situ,nbv,infra,vosp,circ))
+head(lieux_2) # #c'est la nouvelle table lieux avec uniquement les variables qui nous seront utiles pour la suite
+```
+
+```{r Creation de la table vehicules 2}
+
+vehicules_2 = vehicules
+
+#Actualisation des colonnes non utilisées
+vehicules_2 <- subset(vehicules_2, select = -c(motor,occutc,manv,choc,catv,senc,occutc,obs ))
+head(vehicules_2) #c'est la nouvelle table vehicules avec uniquement les variables qui nous seront utiles pour la suite 
+```
+
+```{r creation de la table usagers 2}
+
+usagers_2 = usagers
+
+#Variable age 
+usagers_2$age = 2022 - usagers_2$an_nais
+
+# Separation de la variable sexe 
+usagers_2$homme = ifelse(usagers_2$sexe == 1,1,0)
+usagers_2$femme = ifelse(usagers_2$sexe == 2,1,0)
+
+# Separation de la variable categorie dusagers
+usagers_2$conducteur = ifelse(usagers_2$catu == 1,1,0)
+usagers_2$passager = ifelse(usagers_2$catu == 2,1,0)
+usagers_2$pieton = ifelse(usagers_2$catu == 3,1,0)
+
+#Actualisation des colonnes non utilisées
+usagers_2 <- subset(usagers_2, select = -c(an_nais,etatp,actp,locp,secu1,secu2,secu3,trajet,place)) # cest la nouvelle table usagers avec les variables qui nous seront utiles pour la suite 
+head(usagers_2)
+
+```
+
+### Jointure
+
+Nous pouvons tout dabord effectuer une jointure simple entre les tables "caracteristiques" et "lieux" car dans ces tables, les informations relatives à un accdident correspondent à une ligne identifiable grace à son numéro.
+
+```{r Premiere jointure , caracteristques et lieux}
+colnames(caracteristiques)[colnames(caracteristiques) == "Accident_Id"] <- "Num_Acc"
+colnames(caracteristiques_2)[colnames(caracteristiques_2) == "Accident_Id"] <- "Num_Acc"
+j1 =  merge(caracteristiques, lieux, by = "Num_Acc", all = TRUE) # jointure des tables initiales 
+j1_2 = merge(caracteristiques_2, lieux_2, by = "Num_Acc", all = TRUE)#jointure des nouvelles tables créées 
+nrow(caracteristiques)
+nrow(caracteristiques_2)
+```
+
+Nous allons maintenant joindre les tables "usagers" et "vehicules" avec pour clé le numero d'accident et le numero de vehicule :
+
+```{r deuxieme jointure vehicules et usagers}
+j2 <- merge(usagers, vehicules, by = c("Num_Acc", "id_vehicule"), all = TRUE) #jointure des tables initiales 
+j2_2 <- merge(usagers_2, vehicules_2, by = c("Num_Acc", "id_vehicule","num_veh"), all = TRUE) #jointure des nouvelles tables créées 
+
+```
+
+Pour finir nous allons joindre les deux tables j1 et j2 avec Num_Acc:
+
+```{r}
+sinistres = merge(j2,j1,  by = "Num_Acc", all = TRUE) #jointure des deux premières jointures des tables initiales
+sinistres_2 = merge(j2_2,j1_2,  by = "Num_Acc", all = TRUE) #jointure des deux premières jointures des tables créées
+sinistres_3 = na.omit(sinistres_2) #table finale
+head(sinistres_3)
+
+```
+
+## 1.2 Etape 2 : Extraction d'indicateurs 
+
+### 1. Extraction d'indicateurs avant l'aggregation par commune 
+
+-   Proportion d'accidents entre 23h et 6h du matin par commune:
+
+```{r}
+indicateur_1 <- caracteristiques_2 %>% 
+  group_by(com) %>%
+  summarise(nb_accident = n(),
+            nb_accident_nuit = sum(nuit), 
+            Taux_en_pourcentage = nb_accident_nuit/nb_accident*100) 
+  
+print(indicateur_1)
+```
+
+-   Proportion d'accidents sur des autoroutes.
+
+```{r}
+lieux_2$route = ifelse(lieux_2$catr == 1,"Autoroute",
+                                    ifelse(lieux_2$catr == 2, "Route nationale",
+                                          ifelse(lieux_2$catr == 3,"Route Départementale",
+                                             ifelse(lieux_2$catr == 4,"Voie Communales", "Autres"   ) )))
+
+indicateur_2 <- lieux_2 %>% 
+  group_by(route) %>%
+  summarise(nb_accident = n(),
+            Taux_en_pourcentage = nb_accident/nb_accident_total*100) 
+
+print(indicateur_2)
+
+```
+
+-   Proportion daccidents en hiver: Cette année l'hiver débuta le 22 décembre 2022 et se termina le vendredi 20 mars 2023 avec l'équinoxe de printemps. Nous filtrerons donc par les dates
+
+```{r}
+caracteristiques_2$saison = ifelse(caracteristiques_2$ete == 1,"ete",
+                                    ifelse(caracteristiques_2$hiver == 1,"hiver",
+                                          ifelse(caracteristiques_2$automne == 1,"automne","printemps") ))
+
+indicateur_3 <- caracteristiques_2 %>% 
+  group_by(saison) %>%
+  summarise(nb_accident = n(),
+            Taux_en_pourcentage = nb_accident/nb_accident_total*100) 
+print(indicateur_3)
+
+```
+
+-   Proportion daccidents en agglomération :
+
+```{r}
+caracteristiques_2$Loc_route = ifelse(caracteristiques_2$agg == 2,"Agglo","Hors agglo")
+
+
+indicateur_4 <- caracteristiques_2 %>% 
+  group_by(Loc_route) %>%
+  summarise(nb_accident = n(),
+            Taux_en_pourcentage = nb_accident/nb_accident_total*100) 
+
+print(indicateur_4)
+```
+
+-   Proportion daccidents en conditions atmosphériques anormales :
+
+```{r}
+caracteristiques_2$atmosphere = ifelse(caracteristiques_2$atm == 1,"Normale","Anormale")
+
+indicateur_5 <- caracteristiques_2 %>% 
+  group_by(atmosphere) %>%
+  summarise(nb_accident = n(),
+            Taux_en_pourcentage = nb_accident/nb_accident_total*100) 
+
+print(indicateur_5)
+```
+
+-   Proportion d'accidents par sexe 
+
+```{r}
+nb_accident_total_us=nrow(usagers_2)
+
+usagers_2$statut = ifelse(usagers_2$sexe == 1,"homme","femme")
+
+indicateur_6 <- usagers_2 %>% 
+  group_by(statut) %>%
+  summarise(nb_accident = n(),
+            Taux_en_pourcentage_us=nb_accident/nb_accident_total_us*100,
+            Taux_en_pourcentage = nb_accident/nb_accident_total*100) 
+
+print(indicateur_6)
+```
+
+cest normal car la base de usagers à des doublons d'ou on a 126662 observations soit ce nombre d'accidents 
+
+-   proportion d'accidents par type d'usager de la route
+
+```{r}
+usagers_2$type_usager = ifelse(usagers_2$catu == 1,"conducteur",ifelse(usagers_2$catu== 2,"passager","pieton") )
+
+
+indicateur_7<-usagers_2 %>% 
+  group_by(type_usager) %>%
+  summarise(nb_accident = n(),
+            Taux_en_pourcentage=nb_accident/nb_accident_total*100,
+            Taux_en_pourcentage_us = nb_accident/nb_accident_total_us*100) 
+
+print(indicateur_7)
+```
+
+-   proportion d'accidents par type de période de la journée
+
+```{r}
+caracteristiques_2$periode_jour = ifelse(caracteristiques_2$hr %in% c(23,0:6) ,"nuit","jour") 
+
+indicateur_8 <- caracteristiques_2 %>% 
+  group_by(periode_jour) %>%
+  summarise(nb_accident = n(),
+            Taux_en_pourcentage = nb_accident/nb_accident_total*100) 
+  
+print(indicateur_8)
+```
+
+
+###  2. One-Hot Encoding de la colonne grav
+
+```{r}
+# Separation de la Variable grav
+sinistres_3$indemne = ifelse(sinistres_3$grav == 1,1,0)
+sinistres_3$tue = ifelse(sinistres_3$grav == 2,1,0)
+sinistres_3$hospitalise = ifelse(sinistres_3$grav == 3,1,0)
+sinistres_3$leger = ifelse(sinistres_3$grav == 4,1,0)
+
+
+head(sinistres_3)
+```
+
+-   proportion d'accidents par gravité
+
+```{r}
+usagers_2$gravite = ifelse(usagers_2$grav == 1,"indemne",ifelse(usagers_2$grav == 2,"tue",
+                                          ifelse(usagers_2$grav == 3,"hospitalise","leger") ))
+nb_accident_total_us=nrow(usagers_2)
+indicateur_9<-usagers_2 %>% 
+  group_by(gravite) %>%
+  summarise(nb_accident = n(),
+            Taux_en_pourcentage_us=nb_accident/nb_accident_total_us*100,
+            Taux_en_pourcentage = nb_accident/nb_accident_total*100) 
+
+print(indicateur_9)
+
+```
+
+## 1.3 Etape 3 : Regroupement par commune
+
+```{r}
+# Suppression des départements spécifiques hors de la france metropolitaine
+sinistres3 <- sinistres_3 %>%
+  filter(!dep %in% c("2A", "2B", "971", "972", "973", "974", "975", "976", "977", "978", "986", "987", "988"))
+
+length(sinistres3[,"dep"])
+length(sinistres_3[,"dep"])
+
+```
+```{r}
+#irrégularités:
+table(sinistres3$grav)# -1 signifie non renseigné
+table(sinistres3$sexe) # -1 signifie non renseigné
+# vu que ce n'et que 2 personnes on ne va pas les supprimer 
+```
+
+
+```{r Aggregation par commune}
+sinistres_4 <- sinistres3 %>% 
+  group_by(com) %>%
+  summarise(
+            
+            # Sexe de lusager
+            hommes = sum(homme),
+            femmes = sum(femme),
+            
+            #Degats 
+            indemnes = sum(indemne),          
+            tues = sum(tue),
+            hospitalises = sum(hospitalise),
+            blesses_legers = sum(leger),
+            
+            #
+            age_moyen = mean(age) ,
+            
+            # Usagers impliques
+            conducteurs = sum(conducteur),
+            passagers = sum(passager),
+            pietons = sum(pieton),
+            
+            # Saisons et heures
+            nuits = sum(nuit),
+            jours = sum(journee),
+            hivers = sum(hiver),
+            etes = sum(ete),
+            automnes = sum(automne),
+            printemps = sum(prinptemps),
+            
+            # Atmosphère
+            atm_norm = sum(atm_normale),
+            atm_anorm = sum(atm_anormale),
+            
+            # Categories de routes
+            autoroutes = sum(autoroute),
+            departementales = sum(departementale),
+            communales = sum(communale),
+            hors_autoroutes = sum(hors_autoroute),
+            
+            # Agglomérations ou pas
+            agglomerations = sum(agglo),
+            hors_agglomerations = sum(hors_agglo)
+            
+            ) 
+head(sinistres_4)
+```
+Somme pour grav One-Hot Encoding et les autres indicateurs: Chaque incident est marqué comme 1 dans la catégorie appropriée, 
+donc la somme donne directement le total par catégorie d'accident pour chaque commune.
+La moyenne fournit un aperçu général de ces proportions pour une commune donnée,
+reflétant l'âge moyen
+
+```{r Ajout du nombre d accidents par communes et du nombre total de personnes impliques}
+
+sinistres_4$nb_accidents_total = sinistres_4$agglomerations + sinistres_4$hors_agglomerations # nombre d'accidents par commune
+
+sinistres_4$nb_usagers = sinistres_4$conducteurs + sinistres_4$passagers + sinistres_4$pietons# nombre d'usagers impliqués par commune 
+print(sinistres_4[,c("com","nb_accidents_total","nb_usagers")])
+```
+## 1.4 Etape 4 : Visualisation
+
+### Repartition des accidents par gravité
+```{r}
+sinistres4 <- as.data.table(sinistres_4)
+
+df_long <- melt(sinistres4, 
+                measure.vars = c("blesses_legers", "hospitalises", "tues", "indemnes"),
+                variable.name = "Type", 
+                value.name = "Nombre")
+if (!is.data.table(df_long)) {
+    df_long <- as.data.table(df_long)
+}
+
+df_long[, Type := factor(Type, 
+                         levels =  c("blesses_legers", "hospitalises", "tues", "indemnes"),
+                         labels = c("Blessé léger", "Blessé hospitalisé", "Tué", "Indemne"))]
+
+
+ggplot(df_long, aes(x = Type, y = Nombre, fill = Type)) +
+  geom_bar(stat = "identity", position = "dodge") +
+  scale_fill_brewer(palette = "Pastel1") + # Utiliser une palette de couleurs pour distinguer les catégories
+  labs(title = "Répartition des accidents par gravité",
+       x = "Catégorie de gravité", 
+       y = "Nombre total d'accidents") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1), # Incliner les étiquettes pour une meilleure lisibilité
+        legend.title = element_blank()) # Supprimer le titre de la légende si non nécessaire
+
+
+```
+### Diagramme à barres pour comparer le nombre d'accidents graves par type de route
+
+```{r}
+ggplot(sinistres3, aes(x = factor(catr), fill = factor(grav))) +
+  geom_bar(position = "dodge") +
+  labs(x = "Type de route", y = "Nombre d'accidents", fill = "Gravité") +
+  ggtitle("Nombre d'accidents par type de route et gravité")
+
+#Catégorie de route : 
+#1 – Autoroute 
+#2 – Route nationale 
+#3 – Route Départementale 
+#4 – Voie Communales 
+#5 – Hors réseau public 
+#6 – Parc de stationnement ouvert à la circulation publique 
+#7 – Routes de métropole urbaine 
+#9 – autre
+```
+
+### Visualisation du nombre d'accidents par catégorie dusager et par type de gravité
+
+```{r}
+ggplot(sinistres3, aes(x = factor(catu), fill = factor(grav))) +
+  geom_bar(position = "dodge") +
+  labs(x = "Catégorie d'usager", y = "Nombre d'accidents", fill = "Gravité") +
+  ggtitle("Nombre d'accidents graves par categorie d'usager ")
+
+
+#Catégorie d'usager : variable catu
+#1 – Conducteur 
+#2 – Passager 
+#3 – Piéton 
+
+```
+### Nombre d'accidents par type de localisation
+
+```{r}
+ggplot(sinistres3, aes(x = factor(agg), fill = factor(grav))) +
+  geom_bar(position = "dodge") +
+  labs(x = "localisation", y = "Nombre d'accidents", fill = "Gravité") +
+  ggtitle("Nombre d'accidents graves par type de localisation ")
+
+#Localisation : 
+#1 – Hors agglomération 
+#2 – En agglomération
+```
+
+### Analyse des accidents par sexe des usagers
+
+```{r}
+ggplot(sinistres3, aes(x = factor(sexe), fill = factor(grav))) +
+  geom_bar(position = "dodge") +
+  labs(x = "Catégorie d'usager", y = "Nombre d'accidents", fill = "Gravité") +
+  ggtitle("Nombre d'accidents graves par genre d'usager ")
+
+### Sexe de l'usager : 
+### 1 – Masculin 
+### 2 – Féminin 
+### -1 - Non renseigné
+```
+
+
+### Diagramme du nombre d'accidents par conditions atmospériques et par gravité d'accidents
+
+```{r}
+# Créer un nouveau dataframe qui indique si l'accident s'est produit en conditions atmospheriques normales ou anormales 
+sinistre3 <- sinistres3 %>%
+  mutate(cond_atmo = ifelse(atm_anormale == 1, "Condition_Anormale", ifelse(atm_normale == 1, "Condition_Normale", NA)))
+
+# Aggréger les données pour compter les accidents par gravité et par conditions atmosphériques 
+accidents_summary <- sinistre3 %>%
+  group_by(cond_atmo, grav) %>%
+  summarise(nb_accidents = n(), .groups = 'drop')
+
+# Graphique 
+ggplot(accidents_summary, aes(x = cond_atmo, y = nb_accidents, fill = factor(grav))) +
+  geom_bar(stat = "identity", position = position_dodge()) +
+  scale_fill_brewer(palette = "Set1") +  # Utiliser une palette de couleurs prédéfinie
+  labs(title = "Nombre d'accidents par gravité et conditions atmosphériques",
+       x = "Conditions atmosphériques",
+       y = "Nombre d'accidents",
+       fill = "Gravité") +
+  theme_minimal()
+
+```
+### Visualition du nombre d'accidents en fonction de la journée et de la gravité de l'accident
+
+```{r}
+
+# Créer un nouveau dataframe qui indique si l'accident s'est produit de jour ou de nuit
+sinistre3 <- sinistre3 %>%
+  mutate(time_of_day = ifelse(journee == 1, "Jour", ifelse(nuit == 1, "Nuit", NA)))
+
+# Aggréger les données pour compter les accidents par gravité et par moment de la journée
+accidents_summary <- sinistre3 %>%
+  group_by(time_of_day, grav) %>%
+  summarise(nb_accidents = n(), .groups = 'drop')
+
+# Graphique 
+ggplot(accidents_summary, aes(x = time_of_day, y = nb_accidents, fill = factor(grav))) +
+  geom_bar(stat = "identity", position = position_dodge()) +
+  scale_fill_brewer(palette = "Set1") +  # Utiliser une palette de couleurs prédéfinie
+  labs(title = "Nombre d'accidents par gravité et moment de la journée",
+       x = "Moment de la journée",
+       y = "Nombre d'accidents",
+       fill = "Gravité") +
+  theme_minimal()
+
+```
+### Visualisation de la repartirion des accidents en fonction de la période de l'année et de la gravité de l'accident 
+
+```{r}
+# Créer un nouveau dataframe qui indique si l'accident s'est produit durant l ete , lhivers le prinptemsp ou l'automne
+sinistre3 <- sinistre3 %>%
+  mutate(periode_de_lannee = ifelse(ete == 1, "eté", ifelse(automne == 1, "Automne",ifelse(prinptemps == 1, "Printemps",ifelse(hiver == 1, "Hiver", NA)))))
+
+# Aggréger les données pour compter les accidents par gravité et en fonction de la période de l'année  de la journée
+accidents_summary <- sinistre3 %>%
+  group_by(periode_de_lannee, grav) %>%
+  summarise(nb_accidents = n(), .groups = 'drop')
+
+# Graphique 
+ggplot(accidents_summary, aes(x = periode_de_lannee, y = nb_accidents, fill = factor(grav))) +
+  geom_bar(stat = "identity", position = position_dodge()) +
+  scale_fill_brewer(palette = "Set1") +  # Utiliser une palette de couleurs prédéfinie
+  labs(title = "Nombre d'accidents par gravité et en fonction de la période de l'année ",
+       x = "Période de l'année",
+       y = "Nombre d'accidents",
+       fill = "Gravité") +
+  theme_minimal()
+```
+
+### Repartition des accidents en fonction du lieu de l'accident et de la gravité de l'accident
+
+```{r}
+
+# Créer un nouveau dataframe qui indique si l'accident s'est produit sur l'autoroute ou pas 
+sinistre3 <- sinistres3 %>%
+  mutate(type_road = ifelse(hors_autoroute == 1, "Hors_autoroute", ifelse(autoroute == 1, "Autoroute",NA)))
+
+# Aggréger les données pour compter les accidents par gravité et par categorie de route
+accidents_summary <- sinistre3 %>%
+  group_by(type_road, grav) %>%
+  summarise(nb_accidents = n(), .groups = 'drop')
+
+# Graphique 
+ggplot(accidents_summary, aes(x = type_road, y = nb_accidents, fill = factor(grav))) +
+  geom_bar(stat = "identity", position = position_dodge()) +
+  scale_fill_brewer(palette = "Set1") +  # Utiliser une palette de couleurs prédéfinie
+  labs(title = "Nombre d'accidents par gravité et categorie de route",
+       x = "Categorie de routes",
+       y = "Nombre d'accidents",
+       fill = "Gravité") +
+  theme_minimal()
+```
+## 1.5 Etape 5 : Autres sources de données 
+
+### Importer les données de la base pop sex age 
+
+```{r}
+
+setwd("C:/Users/Deimos Telecom/OneDrive/Documents/SEMESTRE MASTER/Projet Transverse")
+getwd()
+base_pop_sexe_age <- read.csv( "pop-sexe-age-quinquennal6819.csv",header = T ,sep=";", dec=",")
+
+summary(base_pop_sexe_age)
+any(is.na(base_pop_sexe_age))
+nrow(base_pop_sexe_age)
+```
+
+on a 2554 données manquantes donc cette base ne sera pas utilisée
+
+### Importer les données de la  base salaire net
+
+```{r}
+base_cc_dads_2020 <- read.csv( "cc_base-tous-salaries_2020_COM.csv",header = T ,sep=";", dec=",")
+
+str(base_cc_dads_2020)
+any(is.na(base_cc_dads_2020))
+nrow(base_cc_dads_2020)
+```
+
+### cette base n'a pas de données manquantes mais son nombre de lignes est très bas (5421), du coup en l'a concatenant avec ma base initiale je vais perdre enormement en volume de données. donc elle ne sera pas utilisée
+
+### base des ménages
+```{r}
+base_cc_comparateur <- read.csv("base_cc_comparateur.csv",header = T , sep= ";", dec=",")
+colnames(base_cc_comparateur)[colnames(base_cc_comparateur) == "CODGEO"] <- "com"
+
+summary(base_cc_comparateur)
+any(is.na(base_cc_comparateur))
+
+```
+oui il ya es valeurs manquantes mais ce n'est que 17 valeurs , du coup cette base sera utilisée
+`
+### jointure avec la base initiale : Ajout des colonnes de la base_cc_comparateur dans sinistres 4
+
+```{r Ajout des colonnes de la base_cc_comparateur dans sinistres 4}
+comparateur = subset(base_cc_comparateur, select = c(com,P20_POP, P20_MEN, SUPERF))
+sinistres_5 = merge(sinistres_4,comparateur,  by = "com", all = TRUE)
+sinistres_5 = na.omit(sinistres_5)
+
+```
+
+### verification du nmbre de lignes après la jointure avec la bases externes 
+
+```{r}
+print(paste('Le nombre de ligne de notre table avant jointure avec la base des ménages est de :', nrow(sinistres_4)))
+print(paste('Le nombre de ligne de notre table après jointure avec la base des ménages est de :', nrow(sinistres_5)))
+```
+ON CONSTATE BIEN QU'ON NE PERD PAS ENORMEMENT EN VOLUME DE DONN2ES DONC C'EST GOOD
+
+## 1.6 Etape 6 : Préparation de la variable cible
+
+
+### 1. Préparation de la variable score
+```{r Création des colonnes scores dans sinistres 4}
+sinistres_5$score = sinistres_5$indemnes + exp(1)  * sinistres_5$blesses_legers + exp(2) * sinistres_5$hospitalises + exp(3) * sinistres_5$tues
+print(sinistres_5[,c("com","score")])
+```
+
+### 2- Exploration de Formules Alternatives
+
+Bien que la formule originale semble arbitraire, elle est basée sur une hypothèse raisonnable : plus un accident est grave, plus son impact (en termes de coût, de traumatisme, de ressources nécessaires pour la récupération, etc.) est élevé. Cependant, d'autres formules peuvent être explorées pour mieux correspondre à des objectifs spécifiques ou à des données contextuelles.
+
+
+Une formule alternative pourrait être de pondérer chaque type d'incident non seulement par un facteur exponentiel mais aussi par un coefficient basé sur des données empiriques, comme le coût moyen des soins médicaux ou les taux de mortalité ajustés par âge et type d'accident.
+
+```{r}
+# Calcul du score basique en utilisant une formule arbitraire avec une pondération lineaire pour différents types d'accidents
+sinistres_5 <- sinistres_5 %>%
+  mutate(
+    
+    # Score pondéré basé sur la gravité des incidents
+    weighted_score = indemnes + 
+      2 * blesses_legers +  # Poids de 2 pour les blessés légers
+      4 * hospitalises +   # Poids de 4 pour les hospitalisations
+      10 * tues,          # Poids de 10 pour les décès, reflétant leur gravité et coût socio-économique plus élevé
+    
+    # Score par habitant pour normaliser par rapport à la taille de la commune
+    score_per_capita = weighted_score / P20_POP,  # Divise le score pondéré par la population totale pour obtenir un score par habitant
+    
+  )
+
+# Affichage des premières lignes pour vérifier les nouvelles colonnes de score
+head(sinistres_5[,c("com","score_per_capita","score")])
+
+```
+#### Justification
+
+Dans cette version, les coefficients ( 2, 4, 10) pourraient être basés sur les coûts ou conséquences réels estimés pour chaque catégorie. Cette approche permettrait de rendre la formule plus précise et représentative des coûts réels pour la société ou pour les individus affectés et de aussi de la population totale
+
+
+### 3- Exploration de la distribution du score avec un boxplot
+
+```{r}
+boxplot(sinistres_5$score, main="Distribution du score")
+  
+```
+Illisible car on a des valeurs extrêmes pour la variable score 
+Par conséquent On cree une colonne logarithmique de "score" en "score_norm"; Cette transformation est particulièrement utile pour réduire l'effet de valeurs extrêmes sur la représentation visuelle et l'analyse statistique.et aussi pour réduire les différences d’amplitude.
+
+#### identification des outliers 
+IQR (Interquartile Range) : Comme mentionné précédemment, le calcul de l'IQR est une méthode courante pour identifier les outliers. Les points situés en dehors de 1.5 fois l'IQR à partir du Q1 et Q3 sont généralement considérés comme des outliers.
+
+```{r}
+# Calcul de l'IQR pour 'score'
+Q1 <- quantile(sinistres_5$score, 0.25, na.rm = TRUE)
+Q3 <- quantile(sinistres_5$score, 0.75, na.rm = TRUE)
+IQR <- Q3 - Q1
+
+# Définition des bornes pour les outliers
+lower_bound <- Q1 - 1.5 * IQR
+upper_bound <- Q3 + 1.5 * IQR
+
+# Identification des outliers
+outliers <- sinistres_5$score < lower_bound | sinistres_5$score > upper_bound
+print(paste("Number of outliers before reducing with log:", sum(outliers)))
+```
+
+#### Transformation logarithmique pour réduire les valeurs extrêmes
+
+```{r Création des colonnes scores dans sinistres 4}
+sinistres_5$score_norm = log(sinistres_5$score)
+boxplot(sinistres_5$score_norm, main="Distribution du log_score=score_norm")
+  
+```
+Mieux représenté mais avec toujours des outliers 
+
+#### identification des outliers 
+IQR (Interquartile Range) : le calcul de l'IQR est une méthode courante pour identifier les outliers. Les points situés en dehors de 1.5 fois l'IQR à partir du Q1 et Q3 sont généralement considérés comme des outliers.
+
+```{r}
+# Calcul de l'IQR pour 'score_norm'
+Q1 <- quantile(sinistres_5$score_norm, 0.25, na.rm = TRUE)
+Q3 <- quantile(sinistres_5$score_norm, 0.75, na.rm = TRUE)
+IQR <- Q3 - Q1
+
+# Définition des bornes pour les outliers
+lower_bound <- Q1 - 1.5 * IQR
+upper_bound <- Q3 + 1.5 * IQR
+
+# Identification des outliers
+outliers <- sinistres_5$score_norm < lower_bound | sinistres_5$score_norm > upper_bound
+print(paste("Number of outliers after reducing with log:", sum(outliers)))
+```
+On constate que le nombre de valeurs extrêmes a considerablement baissé
+Mieux représenté que précédemment mais toujours aussi illisible raison pour laquelle on applique la normalisation pour se rassurer quil soit entre 0 et 1 
+
+### 4. Normalisation min max
+
+```{r}
+
+# Calculer les valeurs minimales et maximales de score_norm
+score_min <- min(sinistres_5$score_norm, na.rm = TRUE)
+score_max <- max(sinistres_5$score_norm, na.rm = TRUE)
+
+# Normaliser la colonne score_norm pour qu'elle soit entre 0 et 1
+sinistres_5 <- sinistres_5 %>%
+  mutate(score_norm2 = (score_norm - score_min) / (score_max - score_min)) #score reel befor est le score norm normalisé avant la divison du jeu de donnees en train et en test
+
+# Vérifier les valeurs minimales et maximales après normalisation
+min_reel <- min(sinistres_5$score_norm2, na.rm = TRUE)
+max_reel <- max(sinistres_5$score_norm2, na.rm = TRUE)
+
+# Afficher les résultats
+cat(sprintf("Les valeurs de 'score_norm normalisé avant la division en train et test renommé en score_norm2' se situent entre %f et %f.\n", min_reel, max_reel))
+```
+#### verification de la distribution de scor_norm
+```{r}
+# Créer un boxplot pour la variable score_norm
+ggplot(sinistres_5, aes(x = score_norm2)) +
+  geom_boxplot(fill = "blue") +
+  labs(title = "Boxplot of Normalized min-max Score",
+       x = "Normalized Score",
+       y = "Density") +
+  theme_minimal()
+
+```
+#### Explication du data leakage
+Le "data leakage" est un problème dans lequel des informations provenant du jeu 
+de données d'entraînement se retrouvent involontairement dans le jeu de données de 
+test, ce qui biaise les performances réelles du modèle. Dans le contexte de la 
+normalisation min-max, le data leakage peut se produire si la normalisation est 
+effectuée sur l'ensemble complet des données avant de diviser les données en ensembles d'entraînement et de test.
+Pour éviter le data leakage lors de l'application de la normalisation min-max, 
+la normalisation doit être effectuée uniquement sur l'ensemble d'entraînement, 
+puis appliquée de la même manière à l'ensemble de test. Cela garantit que les valeurs 
+maximales et minimales utilisées pour la normalisation sont basées uniquement sur les 
+données d'entraînement, et que le modèle n'a pas accès aux informations du jeu de test
+pendant la phase de normalisation.
+
+#### proposition de solution
+Pour appliquer la normalisation min-max en évitant le data leakage :
+Diviser les données en train et test avant la normalisation
+
+### 5. Creation des variables score_bin et score_multi
+
+```{r Creation de la colonne  score bin}
+sinistres_5$score_bin = ifelse(sinistres_5$score_norm2 >mean(sinistres_5$score_norm2),1,0)
+print(sinistres_5[,c("score","score_norm","score_bin")])
+```
+
+#### Repartirion du scrore_bin
+
+```{r}
+# Calcul de la répartition de 'score_bin' et stockage du résultat dans un nouveau dataframe
+repartition_score_bin <- sinistres_5 %>%
+  count(score_bin) %>%
+  mutate(
+    Repartition_bin = n / sum(n),
+    Repartition_bin = round(Repartition_bin, 3)
+  )
+
+# Affichage du nouveau dataframe
+print(repartition_score_bin)
+```
+
+
+```{r Creation de la colonne  score multi}
+score_quantiles <- quantile(sinistres_5$score_norm2, probs = c(1/3, 2/3))
+sinistres_5$score_multi <- as.numeric(cut(sinistres_5$score_norm2, breaks = c(-Inf, score_quantiles, Inf), labels = c(1, 2, 3)))
+print(sinistres_5[,c("score","score_norm","score_multi")])
+
+```
+#### Calcul de la répartition de 'score_multi'
+
+```{r}
+
+repartition_score_multi<- sinistres_5 %>%
+  count(score_multi) %>%
+  mutate(
+    Repartition_multi = n / sum(n),
+    Repartition_multi = round(Repartition_multi, 3)
+  )
+
+# Affichage des résultats
+print(repartition_score_multi)
+```
+
+### 6. Division du jeu de données en train et test et explication 
+
+#### Division du jeu de données en train et test
+
+```{r Division du jeu de donnees en train et en test }
+
+set.seed(123)
+proportion_test <- 0.3
+n = nrow(sinistres_5)
+n_test <- round(n * proportion_test)
+indices_test <- sample(1:n, n_test)
+
+data_train <- sinistres_5[-indices_test, ]
+data_test <- sinistres_5[indices_test, ] 
+
+```
+
+
+### Explication de la division du jeu de données en train et test : 
+
+La division en un ensemble d'entraînement et un ensemble de test est une pratique courante 
+en apprentissage automatique pour évaluer les performances d'un modèle sur des données invisibles. 
+Voici quelques raisons pour lesquelles cette division est importante :
+1. Évaluation impartiale : L'utilisation d'un ensemble de test distinct permet d'évaluer objectivement 
+   les performances du modèle sur des données qu'il n'a pas vues lors de l'entraînement.
+2. Mesure de la généralisation : L'ensemble de test sert à mesurer la capacité du modèle à généraliser 
+   à de nouvelles données qui ne font pas partie de l'ensemble d'entraînement.
+3. Prévention du surajustement (overfitting) : En divisant les données en un ensemble d'entraînement et 
+   un ensemble de test, on peut identifier si le modèle est surajusté aux données d'entraînement, c'est-à-dire 
+    s'il a appris les détails spécifiques aux données d'entraînement au lieu de modéliser la relation sous-jacente.
+4. Tuning des hyperparamètres : L'ensemble d'entraînement est utilisé pour ajuster les hyperparamètres du modèle, 
+   tandis que l'ensemble de test est utilisé pour évaluer la performance finale du modèle avec les hyperparamètres sélectionnés.
+
+La division typique est de 80% pour l'entraînement et 20% pour le test, mais cela peut varier en fonction de la taille 
+du dataset et de la complexité du problème.
+
+Ici nous allons appliquer 30% pour le test et 70% pour le train
+
+
+### Exportation des bases finales 
+```{r}
+# Chemin dexportation
+
+chemin_train <- "C:/Users/Deimos Telecom/OneDrive/Documents/SEMESTRE MASTER/Projet Transverse/train.xlsx"
+
+chemin_test <- "C:/Users/Deimos Telecom/OneDrive/Documents/SEMESTRE MASTER/Projet Transverse/test.xlsx"
+
+chemin_vf <- "C:/Users/Deimos Telecom/OneDrive/Documents/SEMESTRE MASTER/Projet Transverse/base_vf.xlsx"
+
+# Exportation des bases finales 
+write.xlsx(data_train, chemin_train)
+write.xlsx(data_test, chemin_test)
+write.xlsx(sinistres_5, chemin_vf)
+```
+

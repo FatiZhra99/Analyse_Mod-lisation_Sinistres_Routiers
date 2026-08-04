@@ -1,0 +1,391 @@
+---
+title: "Code ACP & Régression"
+
+output: html_document
+---
+
+## ACP
+
+```{r}
+library(Metrics)
+library(readxl)
+library(corrplot)
+library(tidyverse)
+library(corrr)
+library(caret)
+library(FactoMineR)
+library(factoextra)
+
+# Importer le fichier Excel
+
+donnees <- read_excel("C:/Users/dell/Desktop/IRA/Projet Transverse/base_vf.xlsx")
+##############################
+donnees <- donnees[, -which(names(donnees) %in% c("score_norm"))]
+```
+
+```{r}
+# Question 1 : Matrice de corrélation
+# Supprimer les colonnes non concernées
+donnees_correlation <- subset(donnees, select = -c(weighted_score,	score_per_capita,	score_norm2	,score_bin,	score_multi))
+
+#Vérification des données numériques
+donnees_numeriques <- select(donnees_correlation, where(is.numeric))
+variables_non_numeriques <- select_if(donnees_correlation, ~ !is.numeric(.))
+
+mat_corr <- cor(donnees_numeriques, use = "complete.obs") # 'complete.obs' pour gérer les valeurs manquantes
+
+# Visualisation de la matrice de corrélation
+corrplot(mat_corr, method = "circle", type = "lower", 
+         tl.col = "black", tl.srt = 50 ) 
+# Affichage de la matrice de corrélation
+print(mat_corr)
+```
+
+```{r}
+#### Question 2 : Réalisation de l'ACP
+#Préparation des données
+set.seed(123)  # Pour la reproductibilite
+
+donnees$com <- gsub("[^0-9]", "", donnees$com)
+donnees$com <- as.numeric(donnees$com)
+donnees$P20_MEN <- as.numeric(donnees$P20_MEN)
+donnees$SUPERF <- as.numeric(donnees$SUPERF)
+
+#### divisionn de notre jeu de donnes pour eviter le data leakage 
+index <- createDataPartition(donnees$score, p = 0.8, list = TRUE)
+train_data <- donnees[index$Resample1, ]
+test_data <- donnees[-index$Resample1, ]
+
+```
+
+```{r}
+
+#### Réalisation de l'ACP 
+acp_train <- PCA(train_data[, sapply(train_data, is.numeric)], scale.unit = TRUE, graph = FALSE)
+test_data_transformed <- predict(acp_train, newdata = test_data[, sapply(test_data, is.numeric)])
+summary(acp_train)
+
+# Extraction des valeurs propres pour determiner le nombre de composantes à retenir
+valeurs_propres <- acp_train$eig[, "eigenvalue"]
+
+# Identification des composantes avec des valeurs propres > 1 (critère de Kaiser)
+composantes_a_retenir <- valeurs_propres > 1
+
+# Comptage des composantes à retenir selon le critère de Kaiser
+nombre_composantes <- sum(composantes_a_retenir)
+print(nombre_composantes)  # 5 composantes à retenir 
+
+# Visualisation des valeurs propres pour observer la variance explique
+fviz_eig(acp_train)
+
+fviz_screeplot(acp_train, addlabels = TRUE, ylim = c(0, 100))
+
+# La première barre est nettement plus haute que les autres, indiquant que la première composante principale
+# explique une grande partie de la variance dans les donnees (plus de 60%). Cela suggère que cette composante
+# capte une grande quantite d'information contenue dans l'ensemble de donnees original.
+
+# On observe une chute rapide de la variance expliquee après la première composante. Le "coude", ou point d'inflexion,
+# se situe après la première composante, ce qui suggère que les composantes suivantes ajoutent relativement peu
+# à l'explication de la variance des donnees.
+
+
+```
+
+```{r}
+
+# Realisation de l'ACP avec le nombre specifie de composantes principales base sur le critère de Kaiser
+
+acp_final <- PCA(train_data, scale.unit = TRUE, ncp = nombre_composantes, graph = FALSE)
+acp_final$var
+# Visualisation des resultats de l'ACP avec le nombre ajuste de composantes
+fviz_eig(acp_final)  # Visualise la variance expliquee par chaque axe principal
+fviz_screeplot(acp_final, addlabels = TRUE, ylim = c(0, 100))
+fviz_pca_ind(acp_final)  # Visualise les individus dans le nouvel espace des axes principaux
+
+#### Resultats de l'ACP des variables
+var<-get_pca_var(acp_final)
+print(var)
+
+# Calcul de la proportion de variance expliquee par chaque composante (optionnel)
+proportion_variance_expliquee <- valeurs_propres / sum(valeurs_propres)
+
+# Tracer la proportion de variance expliquee pour visualiser l'impact de chaque composante
+plot(proportion_variance_expliquee, xlab = "Composantes Principales", ylab = "Proportion de Variance Expliquee", type = "b", 
+     main = "Graphique de la Variance Expliquee par Composantes Principales")
+
+# Ce scree plot montre la proportion de la variance totale des donnees qui est expliquee par chaque composante principale.
+# Les composantes sont representees sur l'axe des abscisses et la proportion de variance expliquee sur l'axe des ordonnees.
+
+```
+
+## Régression linéaire sur la variable score_norm
+
+```{r}
+
+# Application d'une regression lineaire sur l'ensemble d'entraînement
+
+train_data_norm <- train_data[, -which(names(train_data) %in% c( "score_bin", "score_multi"))]
+test_data_norm <- test_data[, -which(names(test_data) %in% c( "score_bin", "score_multi"))]
+
+
+modele_original <- lm(score_norm2 ~ ., data = train_data_norm)
+
+# Resume du modèle pour voir les coefficients et statistiques
+summary(modele_original)
+
+# Prediction sur l'ensemble de test
+predictions_originales <- predict(modele_original, newdata = test_data_norm)
+
+# Calcul des indicateurs de performance
+library(Metrics)
+mse_original <- mse(test_data_norm$score_norm2, predictions_originales)
+rmse_original <- sqrt(mse_original)
+r2_original <- cor(test_data_norm$score_norm2, predictions_originales)^2
+
+# Affichage des indicateurs de performance
+cat("MSE Original:", mse_original, "\n")
+cat("RMSE Original:", rmse_original, "\n")
+cat("R-squared Original:", r2_original, "\n")
+
+```
+
+```{r}
+
+# Preparation des donnees d'entraînement et de test basees sur les composantes principales
+
+
+
+train_acp <- data.frame(score_norm2 = train_data_norm$score_norm2, acp_train$ind$coord[, 1:nombre_composantes])
+test_acp <- data.frame(score_norm2 = test_data_norm$score_norm2, test_data_transformed$coord[, 1:nombre_composantes])
+
+# Application d'une regression lineaire sur les axes principaux
+modele_acp <- lm(score_norm2 ~ ., data = train_acp)
+
+# Resume du modèle ACP
+summary(modele_acp)
+
+# Prediction sur l'ensemble de test transforme
+predictions_acp <- predict(modele_acp, newdata = test_acp)
+
+# Calcul des indicateurs de performance pour le modèle ACP
+mse_acp <- mse(test_acp$score_norm2, predictions_acp)
+rmse_acp <- sqrt(mse_acp)
+r2_acp <- cor(test_acp$score_norm2, predictions_acp)^2
+
+# Affichage des indicateurs de performance pour le modèle ACP
+cat("MSE ACP:", mse_acp, "\n")
+cat("RMSE ACP:", rmse_acp, "\n")
+cat("R-squared ACP:", r2_acp, "\n")
+```
+
+```{r}
+
+# Calculating AIC for the original model
+aic_original <- AIC(modele_original)
+cat("AIC for Original Model:", aic_original, "\n")
+
+# Calculating AIC for the PCA-based model
+aic_acp <- AIC(modele_acp)
+cat("AIC for PCA-based Model:", aic_acp, "\n")
+
+
+### ACP a diminue l'AIC  ce qui est bien
+
+```
+
+```{r}
+
+library(pROC)
+
+# on a fait cette transfomation à la variable scor_norm 
+## pour la rendre en binaire et pour nous permettre à analyser la capacite du modèle à distinguer entre des
+#observations avec des scores "eleves" et "bas", ce qui est crucial pour les tâches de classification
+binary_outcome <- ifelse(test_data$score_norm2 > median(test_data$score_norm2), 1, 0)
+
+# Calculate probabilities if not already calculated (here using the predictions as probabilities)
+roc_curve <- roc(binary_outcome, predictions_originales)
+
+# Plot ROC Curve
+plot(roc_curve, main="ROC Curve for Original Model")
+
+# Calculate AUC
+auc_value <- auc(roc_curve)
+cat("Area Under the ROC Curve (AUC):", auc_value, "\n")
+##AUC  est proche de 1 donc on au une grande  performance du modele avec la division qu'on a fait de
+##score norme avec sa mediane 
+
+### si  jamais on realise ROC SUR LA VARIABELe elle meme on obtient  
+# Calculate probabilities if not already calculated (here using the predictions as probabilities)
+roc_curve2 <- roc(test_data$score_norm2, predictions_originales)
+
+# Plot ROC Curve
+plot(roc_curve2, main="ROC Curve for Original Model")
+
+# Calculate AUC
+auc_value <- auc(roc_curve2)
+print(auc_value)
+```
+```{r}
+# Application d'une regression logistique sur l'ensemble d'entraînement
+
+train_data_bin <- train_data[, -which(names(train_data) %in% c( "score_norm2", "score_multi","weighted_score","score_per_capita"))]
+test_data_bin <- test_data[, -which(names(test_data) %in% c( "score_norm2", "score_multi", "weighted_score","score_per_capita"))]
+
+
+modele_bin <- glm(score_bin ~ ., data = train_data_bin ,family = binomial())
+
+# Resume du modèle pour voir les coefficients et statistiques
+summary(modele_bin)
+
+# Prediction sur l'ensemble de test
+predictions_bin <- predict(modele_bin, newdata = test_data_bin, type="response")
+predicted_class_bin <- ifelse(predictions_bin > 0.5, 1, 0)
+
+# Calcul des indicateurs de performance
+conf_matrix <- confusionMatrix(factor(predicted_class_bin, levels=c(0, 1)), factor(test_data_bin$score_bin, levels=c(0, 1)))
+print(conf_matrix)
+roc_curve <- roc(test_data_bin$score_bin, predictions_bin)
+plot(roc_curve)
+print(auc(roc_curve))
+```
+
+```{r}
+# Preparation des donnees d'entraînement et de test basees sur les composantes principales
+
+train_acp <- data.frame(score_bin = train_data_bin$score_bin, acp_train$ind$coord[, 1:nombre_composantes])
+test_acp <- data.frame(score_bin = test_data_bin$score_bin, test_data_transformed$coord[, 1:nombre_composantes])
+
+# Application d'une regression lineaire sur les axes principaux
+modele_acp <- glm(score_bin ~ ., data = train_acp, family = binomial())
+
+# Resume du modèle ACP
+summary(modele_acp)
+
+# Prediction sur l'ensemble de test transforme
+predictions_acp <- predict(modele_acp, newdata = test_acp,type = "response")
+
+pred_class_pca <- ifelse(predictions_acp > 0.5, 1, 0)
+conf_matrix_pca <- confusionMatrix(factor(pred_class_pca, levels=c(0, 1)), factor(test_acp$score_bin, levels=c(0, 1)))
+roc_curve_pca <- roc(test_acp$score_bin, predictions_acp)
+
+# Affichage des résultats pour l'ACP avec 4 composantes
+print(conf_matrix_pca)
+# Accurary 0.9284 
+plot(roc_curve_pca)
+print(auc(roc_curve_pca))
+```
+
+```{r}
+# Calculating AIC for the original model
+aic_original <- AIC(modele_bin)
+cat("AIC for Original Model:", aic_original, "\n")
+
+# Calculating AIC for the PCA-based model
+aic_acp <- AIC(modele_acp)
+cat("AIC for PCA-based Model:", aic_acp, "\n")
+```
+
+
+##Question 5: Regression logistique multinomiale score_multi
+```{r}
+
+library(nnet)  # for multinom function
+library(caret)
+
+# Application d'une regression logistique sur l'ensemble d'entraînement
+
+train_data_multi <- train_data[, -which(names(train_data) %in% c( "score_norm2", "score_bin","weighted_score","score_per_capita"))]
+test_data_multi <- test_data[, -which(names(test_data) %in% c( "score_norm2", "score_bin", "weighted_score","score_per_capita"))]
+
+
+modele_multi <- multinom(score_multi ~ ., data = train_data_multi)
+
+# Resume du modèle pour voir les coefficients et statistiques
+summary(modele_multi)
+
+# Prediction sur l'ensemble de test
+predictions_multi <- predict(modele_multi, newdata = test_data_multi)
+
+# Calcul des indicateurs de performance
+confusionMatrix <- confusionMatrix(table(predictions_multi, test_data_multi$score_multi))
+print(confusionMatrix)
+
+
+library(pROC)
+# Calcul des probabilités de prédiction pour chaque classe
+prob_predictions_multi <- predict(modele_multi, newdata = test_data_multi, type="probs")
+
+# Calcul et affichage de la courbe ROC pour chaque classe
+num_classes <- ncol(prob_predictions_multi)  # Nombre de classes prédites
+par(mfrow=c(ceiling(sqrt(num_classes)), ceiling(sqrt(num_classes))))  # Pour afficher plusieurs plots
+
+for (i in 1:num_classes) {
+    # Créer une réponse binaire temporaire pour la classe 'i'
+    binary_response <- ifelse(test_data_multi$score_multi == colnames(prob_predictions_multi)[i], 1, 0)
+
+    # Calculer la courbe ROC pour la classe 'i'
+    roc_curve <- roc(binary_response, prob_predictions_multi[,i])
+
+    # Tracer la courbe ROC
+    plot(roc_curve, main=paste("ROC Curve for Class", colnames(prob_predictions_multi)[i]))
+
+    # Calculer et afficher l'AUC
+    auc_value <- auc(roc_curve)
+    cat("Area Under the Curve (AUC) for Class", colnames(prob_predictions_multi)[i], ":", auc_value, "\n")
+}
+```
+
+```{r}
+# Preparation des donnees d'entraînement et de test basees sur les composantes principales
+
+train_acp <- data.frame(score_multi = train_data_multi$score_multi, acp_train$ind$coord[, 1:nombre_composantes])
+test_acp <- data.frame(score_multi = test_data_multi$score_multi, test_data_transformed$coord[, 1:nombre_composantes])
+
+# Application d'une regression lineaire sur les axes principaux
+modele_acp <- multinom(score_multi ~ ., data = train_acp)
+
+# Resume du modèle ACP
+summary(modele_acp)
+
+# Prediction sur l'ensemble de test transforme
+predictions_acp <- predict(modele_acp, newdata = test_acp)
+confusionMatrix_pca=confusionMatrix(table(predictions_acp, test_acp$score_multi))
+print(confusionMatrix_pca)
+
+
+library(pROC)
+
+
+# Calcul des probabilités de prédiction pour chaque classe
+prob_predictions_acp <- predict(modele_acp, newdata = test_acp, type="probs")
+
+# Préparation pour tracer plusieurs courbes ROC dans une grille
+num_classes <- ncol(prob_predictions_acp)  # Nombre de classes prédites
+par(mfrow=c(ceiling(sqrt(num_classes)), ceiling(sqrt(num_classes))))  # Pour afficher plusieurs plots
+
+for (i in 1:num_classes) {
+    # Créer une réponse binaire temporaire pour la classe 'i'
+    binary_response <- ifelse(test_acp$score_multi == colnames(prob_predictions_acp)[i], 1, 0)
+
+    # Calculer la courbe ROC pour la classe 'i'
+    roc_curve_acp <- roc(binary_response, prob_predictions_acp[,i])
+
+    # Tracer la courbe ROC
+    plot(roc_curve_acp, main=paste("ROC Curve for Class", colnames(prob_predictions_acp)[i]))
+
+    # Calculer et afficher l'AUC
+    auc_value_acp <- auc(roc_curve_acp)
+    cat("Area Under the Curve (AUC) for Class", colnames(prob_predictions_acp)[i], ":", auc_value_acp, "\n")
+}
+
+```
+
+```{r}
+# Calculating AIC for the original model
+aic_original <- AIC(modele_multi)
+cat("AIC for Original Model:", aic_original, "\n")
+
+# Calculating AIC for the PCA-based model
+aic_acp <- AIC(modele_acp)
+cat("AIC for PCA-based Model:", aic_acp, "\n")
+```

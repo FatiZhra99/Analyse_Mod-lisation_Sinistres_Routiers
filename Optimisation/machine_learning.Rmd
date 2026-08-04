@@ -1,0 +1,670 @@
+---
+title: "Machine_learning"
+author: "Rstudio"
+date: "2024-05-10"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+#### Chargement des bibliotheques
+```{r}
+library(class)
+library(ranger)
+library(xgboost)
+library(Matrix)
+#install.packages("ipred")
+library(ipred)
+library(readxl)
+library(gbm)
+# Charger la librairie e1071 pour le SVM
+library(e1071)
+#install.packages("randomForest")
+library(randomForest)
+library(ipred)
+#installed.packages("gbm")
+library(gbm)
+#installed.packages("glmnet")
+library(glmnet)
+library(caret)
+# Charger la biblioth?que dplyr
+library(dplyr)
+# Charger la biblioth?que readr
+library(readr)
+library(rpart)
+#install.packages("openxlsx")
+library(openxlsx)
+# Installez et chargez le package readxl
+#install.packages("readxl")
+library(readxl)
+
+library(readxl)
+library(e1071) 
+
+```
+# Question1: Variable cible score_bin
+## Modèle KNN
+```{r}
+
+#### recuperer les donnees d'entrainement et de test (par exemple, 70% train, 30% test)
+set.seed(123) # pour la reproductibilit?
+
+chemin_train <- "C:/Users/FATIM/OneDrive/Bureau/cours/M2/projet_transverse/train.xlsx"
+chemin_test <- "C:/Users/FATIM/OneDrive/Bureau/cours/M2/projet_transverse/test.xlsx"
+
+train_data=read_xlsx(chemin_train)
+test_data=read_xlsx(chemin_test)
+any(is.na(train_data))
+any(is.na(test_data))
+
+
+#### Verifier les types de donn?es
+
+
+str(train_data)
+
+#### Convertir la colonne SUPERF en numerique dans le train et le test
+
+
+test_data$SUPERF <- as.numeric(test_data$SUPERF)
+train_data$SUPERF=as.numeric(train_data$SUPERF)
+
+
+#### Appliquer les modeles de classification
+
+## colonnes ?? exclure
+cols_to_exclude <- c("com", "score_multi", "score", "score_norm2", "score_norm","score_per_capita","weighted_score") 
+
+# Ex?cuter le modele KNN
+# Ajuster le modele KNN
+knn_model <- knn(train = train_data[, !names(train_data) %in% cols_to_exclude],
+                 test = test_data[, !names(test_data) %in% cols_to_exclude],
+                 cl = train_data$score_bin, k = 10)
+
+
+####verifier les donnees d'entree
+
+
+# Verifier s'il y a des valeurs manquantes dans train_data et test_data
+any(is.na(train_data))#False 
+any(is.na(test_data))#False
+
+
+
+# Resume des statistiques descriptives pour train_data et test_data
+summary(train_data)
+summary(test_data)
+
+
+#Les donnees semblent etre dans le bon format avec differentes variables numeriques telles que SUPERF POP20_MEN etc., ainsi que des variables categorielles comme com.
+#Il n'y a pas de valeurs manquantes dans les donn??es d'entrainement et de test.
+#Les variables cibles, score_bin, score_multi et score_norm, sont presentes dans les deux ensembles de donnees.
+#Les variables com, score_bin, score_multi, score, score_alt et score_norm ont ete exclues de l'entrainement du modele KNN, ce qui semble correct car ce sont soit des identifiants, soit des variables cibles.
+
+
+#### Isoler la prediction KNN :
+
+# Creer un sous-ensemble plus petit de train_data et test_data
+# Creation des sous-ensembles
+small_train_data <- train_data[1:100, ]  # Remplacez 100 par la taille de sous-ensemble souhait??e
+small_test_data <- test_data[1:50, ]     # Remplacez 50 par la taille de sous-ensemble souhait??e
+
+
+
+#### Creer un modele KNN avec le sous-ensemble
+
+cols_to_exclude <- c("com", "score_multi", "score", "score_norm2", "score_norm","score_per_capita","weighted_score")
+small_knn_model <- knn(train = small_train_data[, !names(small_train_data) %in% cols_to_exclude],
+                       test = small_test_data[, !names(small_test_data) %in% cols_to_exclude],
+                       cl = small_train_data$score_bin, k = 10)
+
+# Verifier le modele KNN
+summary(small_knn_model)
+
+
+#Le resume que vous avez obtenu indique que sur les 50 observations de votre ensemble de test, le modele KNN a predit 28 observations comme etant dans la classe 0 et 22 observations comme etant dans la classe 1. Cela peut etre interprete comme suit :
+#Sur les 50 observations de test, le mod??le KNN a bien pr??dit la classe pour 28 observations appartenant e la classe 0.
+#De meme, le modele a bien predit la classe pour 22 observations appartenant a  la classe 1.
+#Ce resume vous donne une premiere indication de la performance de votre modele KNN sur ce sous-ensemble de donnees de test. 
+
+### Prediction avec les donnees de test :
+
+predictions_knn_model <- as.factor(knn_model)
+
+
+### evaluation des predictions :
+#### Comparaison avec les vraies valeurs
+
+confusion_matrix_knn <- table(predictions_knn_model, test_data$score_bin)
+print(confusion_matrix_knn)
+
+#### Calcul de la precision
+
+accuracy_KNN <- sum(diag(confusion_matrix_knn)) / sum(confusion_matrix_knn)
+#### Calcul de la precision
+precision_KNN <- sum(diag(confusion_matrix_knn)) / sum(confusion_matrix_knn)
+#### Calcul du rappel (taux de vrais positifs)
+recall_KNN <- confusion_matrix_knn[2, 2] / sum(confusion_matrix_knn[2, ])
+#### Calcul du score F1
+f1_score_KNN <- 2 * precision_KNN * recall_KNN / (precision_KNN + recall_KNN)
+```
+
+##Résultats:
+```{r}
+print(paste("Accuracy:", accuracy_KNN))
+cat("Precision :", precision_KNN, "\n")
+cat("Rappel (taux de vrais positifs) :", recall_KNN, "\n")
+cat("Score F1 :", f1_score_KNN, "\n")
+```
+##Interprétations:
+
+Le modèle KNN a bien classé 22 instances de la classe 0 et 28 instances de la classe 1 dans un petit ensemble
+de test. Cependant, sur l'ensemble complet de test, il a correctement classé 1412 instances de la classe 0
+et 869 instances de la classe 1, mais a commis des erreurs en classant à tort 347 instances de la classe 0 
+comme étant de la classe 1 et 661 instances de la classe 1 comme étant de la classe 0. Malgré ces erreurs, 
+l'exactitude, la précision, le rappel et le score F1 se situent tous autour
+de 69,35%, 69,35%, 71,46% et 70,39% respectivement, indiquant une performance généralement solide du modèle.
+
+
+#Modèle SVM lineaire
+```{r}
+
+# Définition des chemins des fichiers
+chemin_train <- "C:/Users/FATIM/OneDrive/Bureau/cours/M2/projet_transverse/train.xlsx"
+chemin_test <- "C:/Users/FATIM/OneDrive/Bureau/cours/M2/projet_transverse/test.xlsx"
+
+# Charger les données
+train_data <- read_xlsx(chemin_train)
+test_data <- read_xlsx(chemin_test)
+
+# Fonction de normalisation
+normalize <- function(x) {
+  return ((x - min(x)) / (max(x) - min(x)))
+}
+
+# Colonnes à exclure
+colnames_to_exclude <- c("score_multi", "score", "score_norm2", "score_norm", "score_per_capita", "weighted_score")
+
+# Exclure les colonnes spécifiées
+train_data <- train_data[, !names(train_data) %in% colnames_to_exclude]
+
+# Sélection des colonnes numériques
+numeric_columns <- sapply(train_data, is.numeric)
+numeric_column_names <- names(train_data)[numeric_columns]
+
+# Normaliser les caractéristiques
+train_features_norm <- as.data.frame(lapply(train_data[, numeric_column_names], normalize))
+
+# Ajouter la variable cible à train_features_norm
+train_features_norm$score_bin <- train_data$score_bin
+
+# Création de la formule
+formula <- as.formula(paste("score_bin ~ . -score_bin", collapse = " + "))
+
+# Entraînement du modèle SVM
+svm_linear_model <- svm(formula, data = train_features_norm, kernel = "linear")
+
+# Appliquer la normalisation aux données de test
+test_features_norm <- as.data.frame(lapply(test_data[, numeric_column_names], normalize))
+
+# Faire des prédictions sur les données de test
+svm_linear_pred <- predict(svm_linear_model, newdata = test_features_norm)
+
+# Évaluer les performances du modèle
+svm_linear_pred_classes <- ifelse(svm_linear_pred >= 0.5, 1, 0)
+
+#Matrice de confusion : Vous pouvez construire une matrice de confusion pour evaluer les performances du modele. La matrice de confusion compare les predictions du modele aux valeurs reelles de la variable cible.
+
+##### Creer la matrice de confusion avec les classes binaires predites
+
+confusion_matrix_svm_lin <- table(svm_linear_pred_classes, test_data$score_bin)
+accuracy_svm_lin <- sum(diag(confusion_matrix_svm_lin)) / sum(confusion_matrix_svm_lin)
+
+#Calcul des mesures de performance : A partir de la matrice de confusion, vous pouvez calculer des mesures telles que la precision, le rappel et le score F1.
+
+
+TP <- confusion_matrix_svm_lin[2,2]  # True Positives
+FP <- confusion_matrix_svm_lin[1,2]  # False Positives
+FN <- confusion_matrix_svm_lin[2,1]  # False Negatives
+
+
+precision_SVM_Lin <- TP / (TP + FP)
+recall_SVM_Lin <- TP / (TP + FN)
+f1_score_SVM_Lin <- 2 * precision_SVM_Lin * recall_SVM_Lin / (precision_SVM_Lin + recall_SVM_Lin)
+```
+
+###Résultats
+```{r}
+print(confusion_matrix_svm_lin)
+print(paste("Accuracy:", accuracy_svm_lin))
+cat("Precision :", precision_SVM_Lin, "\n")
+cat("Rappel (taux de vrais positifs) :", recall_SVM_Lin, "\n")
+cat("Score F1 :", f1_score_SVM_Lin, "\n")
+```
+
+###Interprétation
+
+L'exactitude du modèle est de 78,90%, ce qui indique qu'il a correctement classé environ 78,90% de toutes les instances.
+La précision pour la classe positive (classe 1) est de 54,64%, ce qui signifie que lorsque le modèle prédit une instance comme appartenant à la classe 1, il a raison environ 54,64% du temps.
+Le rappel pour la classe positive est de 100%, ce qui montre que le modèle identifie correctement toutes les instances réellement de la classe 1.
+Le score F1 du modèle est de 70,67%, indiquant une bonne harmonie entre la précision et le rappel.
+
+## Modèle Random Forest
+```{r}
+set.seed(123)
+
+# Chemins vers les fichiers Excel
+chemin_train <- "C:/Users/FATIM/OneDrive/Bureau/cours/M2/projet_transverse/train.xlsx"
+chemin_test <- "C:/Users/FATIM/OneDrive/Bureau/cours/M2/projet_transverse/test.xlsx"
+
+# Charger les données d'entraînement et de test
+train_data <- read_xlsx(chemin_train)
+test_data <- read_xlsx(chemin_test)
+
+### Convertir score_bin en facteur
+train_data$score_bin <- as.factor(train_data$score_bin)
+# Verifier a nouveau le type de donnees de score_bin
+str(train_data$score_bin)
+cols_to_exclude <- c("score_multi", "score", "score_norm2", "score_norm","score_per_capita","weighted_score") 
+# Entrainement du modèle Random Forest
+rf_model <- randomForest(score_bin ~ .- score_bin, 
+                         data = train_data[, !names(train_data) %in% cols_to_exclude], 
+                         importance = TRUE)
+cols_to_exclude <- c("score_bin","score_multi", "score", "score_norm2", "score_norm","score_per_capita","weighted_score") 
+# Faire des prédictions sur les données de test
+rf_predictions <- predict(rf_model, 
+                          newdata = test_data[, !names(test_data) %in% cols_to_exclude])
+# Calculer la matrice de confusion
+rf_confusion_matrix <- table(rf_predictions, test_data$score_bin)
+# Calculer la précision
+rf_precision <- diag(rf_confusion_matrix) / colSums(rf_confusion_matrix)
+rf_precision <- mean(rf_precision, na.rm = TRUE)
+# Calculer le rappel (taux de vrais positifs)
+rf_recall <- diag(rf_confusion_matrix) / rowSums(rf_confusion_matrix)
+rf_recall <- mean(rf_recall, na.rm = TRUE)
+# Calculer le score F1
+rf_f1_score <- 2 * rf_precision * rf_recall / (rf_precision + rf_recall)
+```
+### Résultats
+```{r}
+print(rf_confusion_matrix)
+cat("Précision (Modèle Random Forest) :", rf_precision, "\n")
+cat("Rappel (Taux de vrais positifs) (Modèle Random Forest) :", rf_recall, "\n")
+cat("Score F1 (Modèle Random Forest) :", rf_f1_score, "\n")
+```
+### Interpretations:
+
+matrice de confusion semble indiquer des resultats parfaits pour lee modele Random Forest sur les donnees de test. Cela signifie que votre modele a correctement predit toutes les instances de chaque classe.
+Il predit 1028 instances de la classe 0 correctement (vrais negatifs)
+Il predit 823 instances de la classe 1 correctement (vrais positifs).
+Il n'y a pas de faux positifs ni de faux n??gatifs dans ce cas.
+Ces resultats sont tres encourageants, mais il est toujours important de verifier que ces performances se generalisent bien a de nouvelles donnees et ne sont pas simplement dues a un surajustement aux donn??es de test sp??cifiques que vous avez utilisees.
+
+
+## Gradient Boosting
+```{r}
+set.seed(123)
+
+# Chemins des fichiers de données
+chemin_train <- "C:/Users/FATIM/OneDrive/Bureau/cours/M2/projet_transverse/train.xlsx"
+chemin_test <- "C:/Users/FATIM/OneDrive/Bureau/cours/M2/projet_transverse/test.xlsx"
+
+# Charger les données
+train_data <- read_xlsx(chemin_train)
+test_data <- read_xlsx(chemin_test)
+
+# Vérifier le type de données de la variable SUPERF dans les données d'entraînement
+class(train_data$SUPERF)
+
+# Convertir la variable SUPERF en type numérique si elle est autre chose
+train_data$SUPERF <- as.numeric(gsub(",", "", as.character(train_data$SUPERF)))
+test_data$SUPERF <- as.numeric(gsub(",", "", as.character(test_data$SUPERF)))
+
+# Regrouper les niveaux moins fréquents de P20_MEN en une catégorie "Autre"
+train_data$P20_MEN <- as.character(train_data$P20_MEN)
+top_levels <- names(sort(table(train_data$P20_MEN), decreasing = TRUE))[1:10]
+train_data$P20_MEN[!(train_data$P20_MEN %in% top_levels)] <- "Autre"
+train_data$P20_MEN <- factor(train_data$P20_MEN)
+
+# Appliquer le même regroupement sur les données de test
+test_data$P20_MEN <- as.character(test_data$P20_MEN)
+test_data$P20_MEN[!(test_data$P20_MEN %in% top_levels)] <- "Autre"
+test_data$P20_MEN <- factor(test_data$P20_MEN, levels = levels(train_data$P20_MEN))
+
+# Créer la formule pour le modèle GBM
+gbm_formula <- as.formula("score_bin ~ . - score_bin")
+
+# Construire le modèle GBM
+gbm_model <- gbm(formula = gbm_formula, 
+                 data = train_data[, !(names(train_data) %in% c("score_multi", "score", "score_norm2", "score_norm","score_per_capita","weighted_score","com"))], 
+                 distribution = "bernoulli")
+
+
+# Pr??dire les probabilit??s avec le mod??le GBM
+gbm_pred_prob <- predict(gbm_model, newdata = test_data[, !(names(test_data) %in% c("score_multi", "score", "score_norm2", "score_norm","score_per_capita","weighted_score") )], type = "response")
+
+# Convertir les probabilit??s en classes pr??dites en utilisant un seuil de classification
+gbm_pred <- ifelse(gbm_pred_prob > 0.5, "1", "0")
+
+# ??valuation des performances
+library(caret)
+
+confusion_matrix_Grad <- confusionMatrix(data = factor(gbm_pred), 
+                                         reference = factor(ifelse(test_data$score_bin == 1, "1", "0")))
+
+print(confusion_matrix_Grad)
+precision_Grad <- confusion_matrix_Grad$byClass["Pos Pred Value"]
+recall_Grad <- confusion_matrix_Grad$byClass["Sensitivity"]
+f1_score_Grad <- confusion_matrix_Grad$byClass["F1"]
+```
+### Résultats:
+```{r}
+cat("Pr?cision :", precision_Grad, "\n")
+cat("Rappel (taux de vrais positifs) :", recall_Grad, "\n")
+cat("Score F1 :", f1_score_Grad, "\n")
+```
+###Interprétations:
+
+La matrice de confusion illustre la précision des prédictions et les erreurs de classification pour chaque classe.
+L'exactitude du modèle est remarquable à 97,57%, témoignant de son aptitude à classifier correctement la majorité des instances.
+La précision pour la classe positive (0) est élevée à 97,40%, signifiant que le modèle a raison dans environ 97,40% de ses prédictions pour cette classe.
+Le rappel pour la classe positive atteint 98,07%, indiquant que le modèle identifie correctement environ 98,07% de toutes les instances appartenant réellement à cette classe.
+Avec un score F1 global de 97,73%, le modèle présente un équilibre satisfaisant entre précision et rappel, confirmant sa robustesse générale.
+
+## Arbres de décision
+
+```{r}
+set.seed(123) # pour la reproductibilit?
+
+chemin_train <- "C:/Users/FATIM/OneDrive/Bureau/cours/M2/projet_transverse/train.xlsx"
+chemin_test <- "C:/Users/FATIM/OneDrive/Bureau/cours/M2/projet_transverse/test.xlsx"
+
+train_data=read_xlsx(chemin_train)
+test_data=read_xlsx(chemin_test)
+
+# V?rifier le type de donn?es de la variable SUPERF dans les donn?es d'entra?nement
+class(train_data$SUPERF)
+
+# Convertir la variable SUPERF en type num?rique si elle est autre chose
+# Supprimer les virgules et convertir en num?rique
+train_data$SUPERF <- as.numeric(gsub(",", "", as.character(train_data$SUPERF)))
+test_data$SUPERF <- as.numeric(gsub(",", "", as.character(test_data$SUPERF)))
+# Convertir P20_MEN en facteur avec les m??mes niveaux que dans les donn??es d'entra??nement
+test_data$P20_MEN <- factor(test_data$P20_MEN, levels = levels(train_data$P20_MEN))
+
+# Assurez-vous que les colonnes ? exclure sont correctement sp?cifi?es
+cols_to_exclude <- c("score_multi", "score", "score_norm2", "score_norm","score_per_capita","weighted_score") 
+
+
+# Construction du modèle rpart en utilisant les colonnes sélectionnées
+rpart_model <- rpart(score_bin ~ . -score_bin, 
+                     data = train_data[, !(names(train_data) %in% cols_to_exclude)], 
+                     method = "class")
+
+# Réduire les niveaux de com dans les données de test pour correspondre à ceux des données d'entraînement
+test_data$com <- factor(test_data$com, levels = levels(train_data$com))
+# Pr?diction avec le mod?le rpart
+rpart_pred <- predict(rpart_model, newdata = test_data[, !(names(test_data) %in% cols_to_exclude)], type = "class")
+
+# Matrice de confusion
+confusion_matrix_AD <- table(rpart_pred, test_data$score_bin)
+# Calcul de l'accuracy
+accuracy_AD <- sum(diag(confusion_matrix_AD)) / sum(confusion_matrix_AD)
+# Calcul de la pr?cision
+precision_AD <- sum(diag(confusion_matrix_AD)) / sum(confusion_matrix_AD[, 2])
+# Calcul du rappel (taux de vrais positifs)
+recall_AD <- confusion_matrix_AD[2, 2] / sum(confusion_matrix_AD[2, ])
+# Calcul du score F1
+f1_score_AD <- 2 * precision_AD * recall_AD / (precision_AD + recall_AD)
+```
+###Résultats
+```{r}
+print(confusion_matrix_AD)
+print(paste("Accuracy:", accuracy_AD))
+cat("Précision :", precision_AD, "\n")
+cat("Rappel (taux de vrais positifs) :", recall_AD, "/n")
+cat("Score F1 :", f1_score_AD, "\n")
+```
+###Interprétations:
+
+L'exactitude du modèle est de 81,51%, ce qui signifie qu'il a correctement classé environ 81,51% de toutes les instances.
+La précision pour la classe positive est anormalement élevée à 175,23%, ce qui est peu probable et pourrait être une erreur.
+Le rappel pour la classe positive est d'environ 81,71%, montrant que le modèle identifie correctement environ 81,71% de toutes les instances réellement de cette classe.
+Le score F1 du modèle est anormalement élevé à 111,45%, ce qui est peu probable et pourrait être une erreur dans le calcul.
+
+## Comparer les r?sultats et essayez de trouver le cas d'usage de chaque modèle dans le Machine Learning en général
+
+
+### Afficher les indicateurs
+```{r}
+cat("KNN:/n")
+cat("Pr?cision :", precision_KNN, "/n")
+cat("Rappel (taux de vrais positifs) :", recall_KNN, "/n")
+cat("Score F1 :", f1_score_KNN, "/n/n")
+
+# Afficher les indicateurs de pr?cision pour SVM lin?aire
+cat("SVM lin?aire:/n")
+cat("Pr?cision :", precision_SVM_Lin, "/n")
+cat("Rappel (taux de vrais positifs) :", recall_SVM_Lin, "/n")
+cat("Score F1 :", f1_score_SVM_Lin, "/n/n")
+
+# Afficher les indicateurs de pr?cision pour Random Forest
+print(rf_confusion_matrix)
+cat("Précision (Modèle Random Forest) :", rf_precision, "\n")
+cat("Rappel (Taux de vrais positifs) (Modèle Random Forest) :", rf_recall, "\n")
+cat("Score F1 (Modèle Random Forest) :", rf_f1_score, "\n")
+
+
+# Afficher les indicateurs de pr?cision pour Gradient Boosting
+cat("Gradient Boosting:/n")
+cat("Pr?cision :", precision_Grad, "/n")
+cat("Rappel (taux de vrais positifs) :", recall_Grad, "/n")
+cat("Score F1 :", f1_score_Grad, "/n/n")
+
+# Afficher les indicateurs de pr?cision pour Arbres de d?cision
+cat("Arbres de d?cision:/n")
+cat("Pr?cision :", precision_AD, "/n")
+cat("Rappel (taux de vrais positifs) :", recall_AD, "/n")
+cat("Score F1 :", f1_score_AD, "/n/n")
+```
+
+Le modèle Random Forest se démarque comme le meilleur choix, avec des valeurs considérablement élevées pour la précision, le rappel et le score F1, ce qui témoigne de sa capacité exceptionnelle à classifier correctement les instances. Gradient Boosting suit de près, démontrant des performances solides dans toutes les mesures, bien qu'un peu moins élevées que celles du Random Forest. KNN et SVM linéaire affichent des performances similaires en termes de score F1, cependant, le SVM linéaire se distingue par un rappel parfait, ce qui signifie qu'il identifie toutes les instances positives, malgré une précision légèrement plus faible. Enfin, il est important de noter qu'il semble y avoir des erreurs dans les résultats des modèles d'arbres de décision, avec des valeurs de précision et de score F1 inexplicablement élevées, ce qui peut nécessiter une investigation supplémentaire.
+
+
+# Question 2: Variable score_mlti
+
+## Chargement des bibliothéques
+```{r}
+library(class)
+library(e1071)
+library(randomForest)
+library(ipred)
+library(gbm)
+library(rpart)
+library(glmnet)
+library(caret)
+# Charger la biblioth?que dplyr
+library(dplyr)
+# Charger la biblioth?que readr
+library(readr)
+```
+##Modèle KNN
+```{r}
+set.seed(123) # pour la reproductibilit?
+
+chemin_train <- "C:/Users/FATIM/OneDrive/Bureau/cours/M2/projet_transverse/train.xlsx"
+chemin_test <- "C:/Users/FATIM/OneDrive/Bureau/cours/M2/projet_transverse/test.xlsx"
+
+train_data=read_xlsx(chemin_train)
+test_data=read_xlsx(chemin_test)
+
+
+# Convertir la variable score_multi en facteur avec les niveaux appropri?s
+train_data$score_multi <- factor(train_data$score_multi)
+test_data$score_multi <- factor(test_data$score_multi, levels = levels(train_data$score_multi))
+
+# Supprimer les colonnes avec des valeurs manquantes
+train_data <- train_data[, colSums(is.na(train_data)) == 0]
+test_data <- test_data[, colSums(is.na(test_data)) == 0]
+
+# Remplacer les valeurs manquantes dans les colonnes num?riques par leur moyenne respective
+train_data <- train_data %>%
+  mutate_if(is.numeric, ~if_else(is.na(.), mean(., na.rm = TRUE), .))
+
+test_data <- test_data %>%
+  mutate_if(is.numeric, ~if_else(is.na(.), mean(., na.rm = TRUE), .))
+
+# Convertir la variable cible en facteur si elle ne l'est pas d?j?
+train_data$SUPERF <- as.numeric(gsub(",", ".", train_data$SUPERF))
+
+# Convertir les virgules en points dans la colonne SUPERF
+test_data$SUPERF <- gsub(",", ".", test_data$SUPERF)
+
+# Convertir la colonne SUPERF en num?rique
+test_data$SUPERF <- as.numeric(test_data$SUPERF)
+
+# Appliquer les mod?les de classification pour pr?dire la variable cible score_multi
+
+cols_to_exclude <- c("score_bin", "score", "score_norm2", "score_norm","score_per_capita","weighted_score") 
+
+# Ex?cuter le mod?le KNN
+knn_model_multi <- knn(train = train_data[, !names(train_data) %in% cols_to_exclude],
+                       test = test_data[, !names(test_data) %in% cols_to_exclude],
+                       cl = train_data$score_multi, k = 10)
+
+# R?sum? des statistiques descriptives pour train_data et test_data
+summary(train_data)
+summary(test_data)
+
+# Isoler la pr?diction KNN pour score_multi
+predictions_knn_multi <- as.factor(knn_model_multi)
+
+# ?valuation des pr?dictions pour score_multi
+
+# Calculer la matrice de confusion
+confusion_matrix_knn_multi <- table(predictions_knn_multi, test_data$score_multi)
+
+# Calcul des indicateurs de performance
+accuracy <- sum(diag(confusion_matrix_knn_multi)) / sum(confusion_matrix_knn_multi)
+precision <- confusion_matrix_knn_multi[2, 2] / sum(confusion_matrix_knn_multi[, 2])
+recall <- confusion_matrix_knn_multi[2, 2] / sum(confusion_matrix_knn_multi[2, ])
+f1_score <- 2 * precision * recall / (precision + recall)
+```
+### Afficher les indicateurs
+```{r}
+cat("Accuracy :", accuracy, "\n")
+cat("Precision :", precision, "\n")
+cat("Recall (Sensitivity) :", recall, "\n")
+cat("F1 Score :", f1_score, "\n")
+```
+###Interprétations
+
+Dans l'ensemble, ces métriques montrent que le modèle n'a pas une performance exceptionnelle
+
+##Gradient Boosting
+```{R}
+set.seed(123)
+
+chemin_train <- "C:/Users/FATIM/OneDrive/Bureau/cours/M2/projet_transverse/train.xlsx"
+chemin_test <- "C:/Users/FATIM/OneDrive/Bureau/cours/M2/projet_transverse/test.xlsx"
+
+train_data <- read_xlsx(chemin_train)
+test_data <- read_xlsx(chemin_test)
+
+# Supprimer les colonnes inutiles des données d'entraînement et de test
+columns_to_remove <- c("score_bin", "score", "score_norm2", "score_norm", "score_per_capita", "weighted_score")
+train_data <- train_data[, !colnames(train_data) %in% columns_to_remove]
+test_data <- test_data[, !colnames(test_data) %in% columns_to_remove]
+
+# Convertir la colonne SUPERF en numérique en remplaçant les virgules par des points
+train_data$SUPERF <- as.numeric(gsub(",", ".", train_data$SUPERF))
+test_data$SUPERF <- as.numeric(gsub(",", ".", test_data$SUPERF))
+
+# Assurez-vous que la variable cible est un facteur
+train_data$score_multi <- as.factor(train_data$score_multi)
+test_data$score_multi <- as.factor(test_data$score_multi)
+
+# Vérification des niveaux actuels de train_data$score_multi
+levels(train_data$score_multi)
+
+# Si les niveaux ne commencent pas à partir de 0, réassignez les niveaux
+train_data$score_multi <- factor(train_data$score_multi, levels = unique(train_data$score_multi))
+
+# Assurez-vous que les niveaux commencent à partir de 0
+train_data$score_multi <- as.integer(train_data$score_multi) - 1
+
+# Convertir les données en matrices numériques
+train_data_matrix <- as.matrix(train_data)
+test_data_matrix <- as.matrix(test_data)
+# Convertir toutes les colonnes de train_data_matrix en numérique
+train_data_matrix <- apply(train_data_matrix, 2, as.numeric)
+
+# Entraîner le modèle XGBoost
+xgb_model_multi <- xgboost(data = train_data_matrix[, -which(names(train_data) == "score_multi")],
+                           label = train_data$score_multi,
+                           nrounds = 100,
+                           objective = "multi:softmax",
+                           num_class = 3,
+                           max.depth = 4,
+                           eta = 0.3,
+                           nthread = -1)
+
+# Convertir toutes les colonnes de test_data_matrix en numérique
+test_data_matrix <- apply(test_data_matrix, 2, as.numeric)
+
+# Prédire les valeurs sur les données de test
+xgb_pred_multi <- predict(xgb_model_multi, newdata = test_data_matrix[, -which(names(test_data) == "score_multi")])
+
+# Créer la matrice de confusion
+confusion_matrix_xgb_multi <- table(test_data$score_multi, xgb_pred_multi)
+
+
+# Calculer l'exactitude pour le modèle XGBoost multinomial
+accuracy_xgb_multi <- sum(diag(confusion_matrix_xgb_multi)) / sum(confusion_matrix_xgb_multi)
+```
+
+### Résultats
+```{r}
+print(confusion_matrix_xgb_multi)
+print(accuracy_xgb_multi)
+```
+###Interprétations
+
+le modèle semble performant dans la classification des classes 1 et 2, il échoue complètement dans la classification de la classe 3. Cela suggère qu'il pourrait y avoir des déséquilibres de classe ou des problèmes spécifiques à la classe 3 qui nécessitent une attention particulière dans le processus de modélisation.
+
+## Random Forest
+```{r}
+
+set.seed(123) # pour la reproductibilité
+
+# Spécifier les chemins des fichiers
+chemin_train <- "C:/Users/FATIM/OneDrive/Bureau/cours/M2/projet_transverse/train.xlsx"
+chemin_test <- "C:/Users/FATIM/OneDrive/Bureau/cours/M2/projet_transverse/test.xlsx"
+
+# Charger les données d'entraînement et de test
+train_data <- read_xlsx(chemin_train)
+test_data <- read_xlsx(chemin_test)
+
+# Entraîner le modèle Random Forest avec la fonction ranger
+# Ajuster la formule du modèle pour exclure les colonnes supplémentaires
+rf_model_multi <- ranger(score_multi ~ . - score_multi - score_bin - score - score_norm2 - score_norm - score_per_capita - weighted_score, 
+                         data = train_data)
+
+# Prédire les valeurs sur les données de test
+rf_pred_multi <- predict(rf_model_multi, data = test_data)$predictions
+
+# Créer la matrice de confusion
+confusion_matrix_Rdm_forest_multi <- table(test_data$score_multi, rf_pred_multi)
+print(confusion_matrix_Rdm_forest_multi)
+
+# Calculer l'exactitude pour le modèle Random Forest
+accuracy_Rdm_forest_multi <- sum(diag(confusion_matrix_Rdm_forest_multi)) / sum(confusion_matrix_Rdm_forest_multi)
+print(paste("Accuracy Random Forest pour score_multi:", accuracy_Rdm_forest_multi))
+
+# Calculer la précision, le rappel et le score F1 pour chaque classe
+precision <- diag(confusion_matrix_Rdm_forest_multi) / rowSums(confusion_matrix_Rdm_forest_multi)
+
+```
+Ce modèle doit être réévalué car la matrice de confusion, qui permet de comparer les vraies valeurs aux prédictions du modèle, devrait idéalement être de taille 3x3 pour une classification à trois classes. Une matrice de confusion de cette taille garantirait une représentation adéquate de la performance du modèle en identifiant correctement les vrais positifs, les faux positifs, les vrais négatifs et les faux négatifs pour chaque classe. La présence d'une matrice de confusion de taille différente suggère une possible erreur dans la modélisation ou dans l'évaluation de la performance, nécessitant ainsi une révision approfondie de la méthode de modélisation ou des données utilisées.

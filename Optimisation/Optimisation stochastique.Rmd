@@ -1,0 +1,443 @@
+## 3.1 Etape 8 : Modélisation
+
+### 3.1.1 Partie Optimisation Stochastique
+
+### 1. Regression linéaire manuelle avec descente de gradient classique
+```{r}
+library(class)
+library(dplyr)
+#install.packages("openxlsx")
+library(openxlsx)
+#install.packages("fastDummies")
+library(fastDummies)
+library(readxl)
+#install.packages("ggplot2")
+library(ggplot2)
+#install.packages("fst")
+library(fst)
+#install.packages("data.table")
+library(data.table)
+#install.packages("stringr")
+library(stringr)
+#install.packages("readxl")
+#install.packages("mgsub")
+#install.packages("tidyfst")
+#install.packages("splines")
+#install.packages("plotly")
+library(readxl)
+library(mgsub)
+library(tidyfst)
+library(splines)
+library(plotly)
+#install.packages("dplyr")
+library(dplyr)
+#install.packages("imputeTS")
+#install.packages("tidyr")
+library("tidyr")
+library("imputeTS")
+#install.packages("evir")
+library(evir)
+#install.packages("POT")
+library(POT)
+#install.packages("SNPassoc")
+#install.packages("ExtDist")
+library(ExtDist)
+library(SNPassoc)
+#install.packages("questionr")
+library(questionr)
+#install.packages("corrplot")
+library(corrplot)
+#install.packages("mlr")
+library(mlr)
+#install.packages("iml")
+library(iml)
+#install.packages("partykit")
+library(partykit)
+#install.packages("raster")
+library(raster)
+#install.packages("rattle")
+library(rattle)
+#install.packages("greybox")
+library(greybox)
+#install.packages("ROSE")
+library(ROSE)
+#install.packages("caret")
+library(caret)
+###Tarification de la garantie RC Corporelle ####
+#install.packages("pROC")
+library(pROC)
+library(lubridate)
+library(gridExtra)
+library(readr)
+library(dplyr)
+library(stringr)
+#install.packages("sgd")
+library(sgd)
+library("sgd")
+```
+
+### Importation des bases finales , train et test 
+```{r}
+
+chemin_fichier <- "C:/Users/Deimos Telecom/OneDrive/Documents/SEMESTRE MASTER/Projet Transverse/base_vf.xlsx"
+sinistres_5 <- read_xlsx(chemin_fichier)
+head(sinistres_5)
+
+```
+
+#### Actualisation des colonnes non utilisées
+
+```{r}
+
+sinistres_6 <- subset(sinistres_5, select = -c(weighted_score,score_per_capita,com,score_norm2))
+sinistres_6$SUPERF=as.numeric(sinistres_6$SUPERF)
+sinistres_6$P20_MEN=as.numeric(sinistres_6$P20_MEN)
+
+cor_matrix <- cor(sinistres_6, use = "complete.obs", method = "pearson")
+print(cor_matrix)
+```
+
+#### Matrice de correlation
+```{r}
+corrplot(cor_matrix, method = "color", type = "upper", order = "hclust", 
+         tl.col = "black", tl.srt = 45)
+```
+
+on constate que beaucoup de variables sont fortement correlées entre elles 
+d'ou on ne va garder que celles qui sont peu correlees ie avec un dégré de correlation inferieur à 0.7
+
+#### Selection des variables explicatives
+
+```{r}
+
+sinistres_7 <- subset(sinistres_6, select = -c(femmes,indemnes,blesses_legers,pietons,passagers,automnes,communales,hors_autoroutes,atm_norm,nb_usagers,jours,agglomerations,hivers,printemps,nb_accidents_total,conducteurs,automnes,hors_autoroutes,score,score_multi,score_bin,atm_anorm,etes,P20_MEN))
+
+#verification de la non correlation entre les variables
+cor_matrix_fil <- cor(sinistres_7, use = "complete.obs", method = "pearson")
+print(cor_matrix_fil)
+```
+
+#### affichage matrice de correlation
+
+```{r}
+corrplot(cor_matrix_fil, method = "color", type = "upper", order = "hclust", 
+         tl.col = "black", tl.srt = 45)
+```
+#### Diviser en train et test
+```{r}
+set.seed(123)
+proportion_test <- 0.3
+sinistres_8=sinistres_7
+n = nrow(sinistres_8)
+n_test <- round(n * proportion_test)
+indices_test <- sample(1:n, n_test)
+train_data <- sinistres_8[-indices_test, ]
+test_data <- sinistres_8[indices_test, ] 
+```
+
+#### Normalisation min max du score dans une nouvelle colonne score reel pour les deux jeux de données
+
+```{r Normalisation min max du score dans une nouvelle colonne score reel}
+min_train = min(train_data$score_norm)
+max_train = max(train_data$score_norm)
+train_data$score_reel = (train_data$score_norm -min_train)/(max_train - min_train)
+test_data$score_reel = (test_data$score_norm -min_train)/(max_train - min_train)
+```
+
+#### calcul du gradient de descente et  mse de train et de test
+
+```{r}
+gradient_descent <- function(X_b, y, n_iter, learning_rate) {
+  m <- length(y)  # Nombre d'observations
+
+# Ajouter une colonne de 1 pour l'intercept à X_b
+X_b <- cbind(1, X_b)
+
+theta <- matrix(rnorm(ncol(X_b)), nrow = ncol(X_b), ncol = 1)  # Initialisation des paramètres avec des valeurs aléatoires
+theta_path <- list(theta)  # Initialiser la liste pour conserver les valeurs de theta à chaque itération
+
+mse_history <- numeric(n_iter)  # Initialiser un vecteur pour stocker le MSE à chaque itération
+
+for (i in 1:n_iter) {
+  # Calcul du gradient
+  gradient <- 2/m * t(X_b) %*% ((X_b %*% theta) - y)
+  
+  # Mise à jour des paramètres theta
+  theta <- theta - learning_rate * gradient
+  
+  # Ajouter le theta mis à jour à theta_path
+  theta_path[[i + 1]] <- theta
+  
+  # Prédiction avec le modèle actuel
+  predictions <- X_b %*% theta
+  
+  # Calcul de l'erreur
+  errors <- predictions - y
+  
+  # Calcul du MSE pour l'itération actuelle
+  mse_history[i] <- mean(errors^2)
+}
+
+return(list(theta_path = theta_path, mse_history = mse_history,predictions=predictions))
+}
+
+normalize <- function(x, min_val, max_val) {
+  (x - min_val) / (max_val - min_val)
+}
+
+# Application de la normalisation avec des min et max corrects
+x_train <- normalize(train_data, min(train_data, na.rm = TRUE), max(train_data, na.rm = TRUE))
+x_test <- normalize(test_data, min(test_data, na.rm = TRUE), max(test_data, na.rm = TRUE))
+
+y_train <- as.vector(train_data$score_reel)
+beta_est_train <- gradient_descent(as.matrix(x_train), y_train, 1000, 0.01)
+summary(beta_est_train$mse_history)
+```
+
+```{r}
+summary(x_test)
+y_test <- as.vector(test_data$score_reel)
+beta_est_test <- gradient_descent(as.matrix(x_test), y_test, 1000, 0.01)
+summary(beta_est_test$mse_history)
+```
+## Visualisation du mse train et test
+
+```{r}
+# recuperation du mse_history train
+results_train <- beta_est_train
+mse_history_train <- results_train$mse_history
+
+results_test=beta_est_test
+mse_history_test=results_test$mse_history
+
+
+# Tracer le MSE de l'entraînement
+plot(mse_history_train, type = "l", col = "blue", ylim = range(c(mse_history_train, mse_history_test)),
+     xlab = "Nombre d'itérations", ylab = "MSE", main = "Descente du Gradient Evolution du MSE")
+lines(mse_history_test, type = "l", col = "red")
+
+# Ajouter une légende
+legend("topright", legend = c("train", "test"), col = c("blue", "red"), lty = 1)
+
+```
+
+```{r}
+final_predictions_train <- beta_est_train$predictions
+comparison_data <- data.frame(Actual = y_train, Predicted = final_predictions_train)
+
+ggplot(comparison_data, aes(x = y_train, y = beta_est_train$predictions)) +
+  geom_point(alpha = 0.6, color = "blue") +  # Les points, avec une transparence pour mieux visualiser les superpositions
+  #geom_abline(intercept = 0, slope = 1, color = "red", linetype = "dashed") +  # Une ligne y=x pour indiquer la prédiction parfaite
+  labs(title = "Nuage de Points des Valeurs Prédites vs Réelles",
+       x = "Valeurs Réelles",
+       y = "Valeurs Prédites") +
+  theme_minimal()
+
+```
+les predictions sont bien autour de 0 ce qui prouve bien que les variables sont normalisées autour de 0 
+
+```{r}
+final_predictions_test <- beta_est_test$predictions
+comparison_data <- data.frame(Actual = y_test, Predicted = final_predictions_test)
+
+ggplot(comparison_data, aes(x = y_test, y = beta_est_test$predictions)) +
+  geom_point(alpha = 0.6, color = "blue") +  # Les points, avec une transparence pour mieux visualiser les superpositions
+  #geom_abline(intercept = 0, slope = 1, color = "red", linetype = "dashed") +  # Une ligne y=x pour indiquer la prédiction parfaite
+  labs(title = "Nuage de Points des Valeurs Prédites vs Réelles du test ",
+       x = "Valeurs Réelles",
+       y = "Valeurs Prédites") +
+  theme_minimal()
+```
+
+les predictions sont bien autour de 0 ce qui prouve bien que les variables sont normalisées autour de 0 
+
+```{r}
+Classic_MSE=mean((y_test-final_predictions_test)^2)
+print(Classic_MSE)
+```
+
+### 2. Regression lineaire avec descente du gradient stochastique
+
+```{r}
+gradient_descent_sgd <- function(X, y, learning_rate = 0.01, n_iter = 1000, batch_size = 1) {
+  m <- length(y)  # Nombre d'observations
+  
+  # Ajouter une colonne de 1 à X pour l'intercept
+  X <- cbind(1, X)
+  
+  # Initialiser les paramètres avec des valeurs aléatoires
+  theta <- matrix(rnorm(ncol(X)), nrow = ncol(X), ncol = 1)  # Initialisation des paramètres avec des valeurs aléatoires
+  theta_path <- list(theta) 
+  
+  prediction_list <- list()
+  
+  # Initialiser le vecteur pour stocker le MSE à chaque itération
+  mse_history <- numeric(n_iter)
+  
+  # Boucle pour le nombre d'itérations
+  for (i in 1:n_iter) {
+    # Sélectionner un échantillon aléatoire de données
+    indices <- sample(1:m, batch_size, replace = TRUE)
+    X_sample <- X[indices, , drop = FALSE]
+    y_sample <- y[indices]
+    
+    
+    # Prédiction actuelle
+    predictions <- X_sample %*% theta
+    prediction_list[[i]] <- predictions
+    
+    # Calculer les erreurs
+    errors <- predictions - y_sample
+    
+    # Calculer le gradient
+    gradient <- t(X_sample) %*% errors / batch_size
+    
+    # Mise à jour des paramètres
+    theta <- theta - learning_rate * gradient
+    
+    #ajouter le theta mis à jour à theta_path
+    theta_path[[i+1]] =theta
+    
+    # Calculer le MSE pour l'itération actuelle
+    mse_current <- mean(errors^2)
+    mse_history[i] <- mse_current
+  }
+  
+  return(list(theta = theta, mse_history = mse_history,predictions=predictions))
+}
+
+
+# Appliquer la descente du gradient stochastique au train 
+theta_final_train <- gradient_descent_sgd(as.matrix(x_train), y_train, learning_rate = 0.01, n_iter = 1000, batch_size=1 )
+
+# Afficher les paramètres finaux
+summary(theta_final_train$mse_history)
+```
+
+```{r}
+# Appliquer la descente du gradient stochastique au test
+theta_final_test <- gradient_descent_sgd(as.matrix(x_test), y_test, learning_rate = 0.01, n_iter = 1000, batch_size=1 )
+
+# Afficher les paramètres finaux
+summary(theta_final_test$mse_history)
+```
+
+### Visualisation des mse train et test
+
+```{r}
+# recuperation du mse_history train
+results_train_sgd <- theta_final_train
+mse_history_train_sgd <- results_train_sgd$mse_history
+
+results_test_sgd=theta_final_test
+mse_history_test_sgd=results_test_sgd$mse_history
+
+# Tracer le MSE de l'entraînement
+plot(mse_history_train_sgd, type = "l", col = "blue", ylim = range(c(mse_history_train_sgd, mse_history_test_sgd)),
+     xlab = "Nombre d'itérations", ylab = "MSE", main = "Descente du Gradient stochastique manuel Evolution du MSE")
+lines(mse_history_test_sgd, type = "l", col = "red")
+
+# Ajouter une légende
+legend("topright", legend = c("train", "test"), col = c("blue", "red"), lty = 1)
+```
+```{r}
+predictions_test <- theta_final_test$predictions
+comparison_data_sgd <- data.frame(Actual = y_test, Predicted = predictions_test)
+
+ggplot(comparison_data_sgd, aes(x = y_test, y = theta_final_test$predictions)) +
+  geom_point(alpha = 0.6, color = "blue") +  # Les points, avec une transparence pour mieux visualiser les superpositions
+  #geom_abline(intercept = 0, slope = 1, color = "red", linetype = "dashed") +  # Une ligne y=x pour indiquer la prédiction parfaite
+  labs(title = "Nuage de Points des Valeurs Prédites vs Réelles du test ",
+       x = "Valeurs Réelles",
+       y = "Valeurs Prédites") +
+  theme_minimal()
+```
+
+```{r}
+Stochastic_MSE=mean((y_test-as.vector(theta_final_test$predictions))^2)
+print(Stochastic_MSE)
+```
+
+
+### 3. Regression lineaire avec descente du gradient stochastique en utilisant une librairie 
+
+Appliquez une régression avec descente du gradient stochastique avec une librairie (classe SGDClassifiersur Python, fonction sgd sur R par exemple) pour prédire la variable cible score_norm. Comparez avec vos autres résultats et essayez d’expliquer la différence (ou son absence).
+
+#### coefficients estimés du modèle
+```{r}
+
+# Exécution de la régression linéaire via SGD
+model_sgd_train <- sgd(
+  x = as.matrix(x_train),  # Vos données d'entraînement
+  y = y_train,             # Votre vecteur de réponse
+  model = "lm",            # Spécifier le modèle de régression linéaire
+  model.control = list(alpha = 0.01, max.iter = 1000)  # Paramètres de contrôle
+)
+print(model_sgd_train$coefficients)# valeurs estimées
+```
+#### les estimations
+
+```{r}
+model_sgd_test <- sgd(
+  x = as.matrix(x_test),  # Vos données d'entraînement
+  y = y_test,             # Votre vecteur de réponse
+  model = "lm",            # Spécifier le modèle de régression linéaire
+  model.control = list(alpha = 0.01, max.iter = 1000)  # Paramètres de contrôle
+)
+
+head(model_sgd_test$estimates)
+```
+
+#### valeurs ajustees vs valeurs observées 
+
+```{r}
+plot(y_test,model_sgd_test$fitted.values)
+title("Valeurs ajustées vs Valeurs observées du test")
+
+```
+```{r}
+plot(y_train,model_sgd_train$fitted.values)
+title("Valeurs ajustées vs Valeurs observées du test")
+
+```
+
+#### Calcul et Affichage des mse train et test
+
+```{r}
+# Calcul du MSE pour l'ensemble de formation
+train_mse <- mean(model_sgd_train$residuals^2)
+test_mse=mean(model_sgd_test$residuals^2)
+
+# Préparer les données pour le graphique
+mse_data <- data.frame(
+  Set = c("Train", "Test"),
+  MSE = c(train_mse, test_mse)
+)
+
+# Créer un graphique en barres pour visualiser le MSE
+ggplot(mse_data, aes(x = Set, y = MSE, fill = Set)) +
+  geom_bar(stat = "identity", position = "dodge") +
+  scale_fill_brewer(palette = "Pastel1") +
+  labs(title = "MSE for Training and Testing Sets", x = "Data Set", y = "MSE") +
+  theme_minimal()
+```
+
+
+```{r}
+sklSGD_MSE=mean((y_test-model_sgd_test$fitted.values)^2)
+print(sklSGD_MSE)
+```
+
+
+
+#### Analyse de la performance des modèles et choix du modèle à retenir
+```{r}
+
+cat("MSE de modèle regression linéaire avec descente du gradient classique :", Classic_MSE, "\n")
+cat("MSE de modèle regression linéaire avec descente du gradient stochastique:", Stochastic_MSE, "\n")
+cat("MSE de modèle régression avec descente du gradient stochastique avec SKLEARN :", sklSGD_MSE, "\n")
+```
+
+
+
+
