@@ -1,4 +1,5 @@
 🚗 Analyse prédictive de la sinistralité automobile et création d’un score de risque par commune
+
 📌 Présentation du projet
 
 Ce projet consiste à développer une approche data-driven permettant d’analyser la sinistralité automobile et d’identifier les facteurs influençant la gravité des accidents routiers.
